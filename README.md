@@ -5,7 +5,7 @@
 Current middleware order:
 1. Authentication
 2. Rate Limiting
-3. Tier Access Control (next phase)
+3. Tier Access Control
 4. Feature Gating (next phase)
 5. Route Resolution
 6. Reverse Proxy
@@ -18,6 +18,7 @@ cmd/
   seed-routes/    -> seed endpoint_routes table
   seed-auth/      -> seed api_keys table
   seed-rate-limits/ -> seed tier_rate_limits table
+  seed-tier-access/ -> seed tiers + tier_endpoint_permissions tables
   mock-backends/  -> local mock upstream/profile server
 
 external/
@@ -35,6 +36,8 @@ internal/
   server/
     routes.go
     middleware/auth.go
+    middleware/rate_limit.go
+    middleware/tier_access.go
   domain/
     errors.go
     routes/models.go
@@ -57,6 +60,10 @@ internal/
       repository.go
       models.go
       seed.go
+    tieraccess/
+      repository.go
+      models.go
+      seed.go
   usecase/
     usecase.go
     gateway/
@@ -67,6 +74,9 @@ internal/
       usecase.go
       service.go
     ratelimit/
+      usecase.go
+      service.go
+    tieraccess/
       usecase.go
       service.go
   config/
@@ -121,6 +131,7 @@ Confirm Redis is up (default `localhost:6379`) before continuing. `USE_STUB_EXTE
 make seed-routes
 make seed-auth
 make seed-rate-limits
+make seed-tier-access
 ```
 
 ### 4) Start mock backends
@@ -164,6 +175,7 @@ curl -X POST http://localhost:8080/v1/translate \
 - `UPSTREAM_TIMEOUT_MS` (default `5000`)
 - `AUTH_CONTEXT_TIMEOUT_MS` (default `50`)
 - `RATE_LIMIT_CACHE_REFRESH_SEC` (default `60`)
+- `TIER_POLICY_CACHE_REFRESH_SEC` (default `60`)
 - `USE_STUB_EXTERNAL` (`true` uses local stubs for upstream + auth context)
 - `REDIS_HOST` (default `localhost`)
 - `REDIS_PORT` (default `6379`)
@@ -183,6 +195,7 @@ curl -X POST http://localhost:8080/v1/translate \
 - `make seed-routes` -> seed route mappings
 - `make seed-auth` -> seed API keys
 - `make seed-rate-limits` -> seed tier rate limits
+- `make seed-tier-access` -> seed tier endpoint permissions
 - `make docker-db` -> start Postgres only
 - `make docker-redis` -> start Redis only
 - `make docker-run` -> start all compose services
@@ -271,3 +284,36 @@ curl -sS -X POST http://localhost:8080/v1/translate \
 Uses `profile002` → `ratelimit:profile002:pro`, independent of `profile001`.
 
 **Note:** With `USE_STUB_EXTERNAL=true`, auth context is stubbed but still returns tier `pro`; rate limiting still uses Redis the same way. To test **free** tier limits (burst **20**), the profile API (or stub) must return `"tier": "free"` for that profile.
+
+## Tier Access Validation
+
+Tier access runs after rate limiting. With the default `pro` tier from mock profile API, `POST /v1/translate` is allowed, while enterprise-only endpoints are denied.
+
+Allowed for `pro`:
+
+```bash
+curl -sS -X POST http://localhost:8080/v1/translate \
+  -H "Authorization: Bearer sk_live_demo_key_1" \
+  -H "Content-Type: application/json" \
+  -d '{"text":"hello"}' \
+  -w "\nhttp_code=%{http_code}\n"
+```
+
+Denied for `pro` (enterprise-only endpoint):
+
+```bash
+curl -sS -X POST http://localhost:8080/v1/agents/create \
+  -H "Authorization: Bearer sk_live_demo_key_1" \
+  -H "Content-Type: application/json" \
+  -d '{}' \
+  -w "\nhttp_code=%{http_code}\n"
+```
+
+Expected deny response:
+
+```json
+{
+  "error": "tier_access_denied",
+  "message": "Current subscription tier does not allow access to this endpoint."
+}
+```

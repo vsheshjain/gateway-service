@@ -5,6 +5,7 @@ import (
 	"gateway-service/internal/usecase/auth"
 	"gateway-service/internal/usecase/gateway"
 	"gateway-service/internal/usecase/ratelimit"
+	"gateway-service/internal/usecase/tieraccess"
 )
 
 // GatewayUsecase is the application contract for request proxying.
@@ -16,12 +17,14 @@ type AuthContextClient = auth.AuthContextClient
 type AuthUsecase = auth.Usecase
 type RateLimitBucketStore = ratelimit.BucketStore
 type RateLimitUsecase = ratelimit.Usecase
+type TierAccessUsecase = tieraccess.Usecase
 
 // Usecase is the parent usecase container for all feature usecases.
 type Usecase struct {
-	Gateway   GatewayUsecase
-	Auth      AuthUsecase
-	RateLimit RateLimitUsecase
+	Gateway    GatewayUsecase
+	Auth       AuthUsecase
+	RateLimit  RateLimitUsecase
+	TierAccess TierAccessUsecase
 }
 
 // New creates the master usecase with all sub-usecases wired in.
@@ -32,8 +35,9 @@ func New(
 	rateLimitBucketStore RateLimitBucketStore,
 ) *Usecase {
 	return &Usecase{
-		Gateway:   gateway.New(repo, upstreamClient),
-		Auth:      auth.New(repo, authContextClient),
-		RateLimit: ratelimit.New(repo, rateLimitBucketStore),
+		Gateway:    gateway.New(repo, upstreamClient),
+		Auth:       auth.New(repo, authContextClient),
+		RateLimit:  ratelimit.New(repo, rateLimitBucketStore),
+		TierAccess: tieraccess.New(repo),
 	}
 }

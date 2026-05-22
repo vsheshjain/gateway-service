@@ -8,23 +8,24 @@ import (
 )
 
 type AppConfig struct {
-	Port                          int
-	UseStubExternal               bool
-	UpstreamTimeout               time.Duration
-	AuthContextTimeout            time.Duration
-	RateLimitCacheRefreshInterval time.Duration
-	ServiceBaseURLs               map[string]string
-	ProfileServiceURL             string
-	RedisHost                     string
-	RedisPort                     int
-	RedisPassword                 string
-	RedisDB                       int
-	DBHost                        string
-	DBPort                        int
-	DBName                        string
-	DBUser                        string
-	DBPassword                    string
-	DBSchema                      string
+	Port                           int
+	UseStubExternal                bool
+	UpstreamTimeout                time.Duration
+	AuthContextTimeout             time.Duration
+	RateLimitCacheRefreshInterval  time.Duration
+	TierPolicyCacheRefreshInterval time.Duration
+	ServiceBaseURLs                map[string]string
+	ProfileServiceURL              string
+	RedisHost                      string
+	RedisPort                      int
+	RedisPassword                  string
+	RedisDB                        int
+	DBHost                         string
+	DBPort                         int
+	DBName                         string
+	DBUser                         string
+	DBPassword                     string
+	DBSchema                       string
 }
 
 func Load() (AppConfig, error) {
@@ -32,14 +33,16 @@ func Load() (AppConfig, error) {
 	timeoutMs := intWithDefault("UPSTREAM_TIMEOUT_MS", 5000)
 	authTimeoutMs := intWithDefault("AUTH_CONTEXT_TIMEOUT_MS", 50)
 	rateLimitRefreshSec := intWithDefault("RATE_LIMIT_CACHE_REFRESH_SEC", 60)
+	tierPolicyRefreshSec := intWithDefault("TIER_POLICY_CACHE_REFRESH_SEC", 60)
 	useStub := boolWithDefault("USE_STUB_EXTERNAL", false)
 
 	cfg := AppConfig{
-		Port:                          port,
-		UseStubExternal:               useStub,
-		UpstreamTimeout:               time.Duration(timeoutMs) * time.Millisecond,
-		AuthContextTimeout:            time.Duration(authTimeoutMs) * time.Millisecond,
-		RateLimitCacheRefreshInterval: time.Duration(rateLimitRefreshSec) * time.Second,
+		Port:                           port,
+		UseStubExternal:                useStub,
+		UpstreamTimeout:                time.Duration(timeoutMs) * time.Millisecond,
+		AuthContextTimeout:             time.Duration(authTimeoutMs) * time.Millisecond,
+		RateLimitCacheRefreshInterval:  time.Duration(rateLimitRefreshSec) * time.Second,
+		TierPolicyCacheRefreshInterval: time.Duration(tierPolicyRefreshSec) * time.Second,
 		ServiceBaseURLs: map[string]string{
 			"translate-service":     stringWithDefault("TRANSLATE_SERVICE_URL", "http://localhost:8090"),
 			"transliterate-service": stringWithDefault("TRANSLITERATE_SERVICE_URL", "http://localhost:8090"),
@@ -70,6 +73,9 @@ func Load() (AppConfig, error) {
 	}
 	if cfg.RateLimitCacheRefreshInterval <= 0 {
 		return AppConfig{}, fmt.Errorf("invalid RATE_LIMIT_CACHE_REFRESH_SEC: %d", rateLimitRefreshSec)
+	}
+	if cfg.TierPolicyCacheRefreshInterval <= 0 {
+		return AppConfig{}, fmt.Errorf("invalid TIER_POLICY_CACHE_REFRESH_SEC: %d", tierPolicyRefreshSec)
 	}
 	if cfg.RedisPort <= 0 {
 		return AppConfig{}, fmt.Errorf("invalid REDIS_PORT: %d", cfg.RedisPort)

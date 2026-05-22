@@ -16,6 +16,7 @@ import (
 	authrepo "gateway-service/internal/repository/auth"
 	ratelimitrepo "gateway-service/internal/repository/ratelimit"
 	"gateway-service/internal/repository/routes"
+	tieraccessrepo "gateway-service/internal/repository/tieraccess"
 	"gateway-service/internal/server"
 	"gateway-service/internal/usecase"
 
@@ -52,6 +53,8 @@ func main() {
 		&routes.Model{},
 		&authrepo.Model{},
 		&ratelimitrepo.Model{},
+		&tieraccessrepo.TierModel{},
+		&tieraccessrepo.PermissionModel{},
 	)
 	if err != nil {
 		log.Fatalf("database init failed: %v", err)
@@ -91,6 +94,10 @@ func main() {
 		log.Fatalf("rate limit cache bootstrap failed: %v", err)
 	}
 	uc.RateLimit.StartTierConfigRefresh(context.Background(), cfg.RateLimitCacheRefreshInterval)
+	if err := uc.TierAccess.LoadPolicies(context.Background()); err != nil {
+		log.Fatalf("tier access policy bootstrap failed: %v", err)
+	}
+	uc.TierAccess.StartPolicyRefresh(context.Background(), cfg.TierPolicyCacheRefreshInterval)
 
 	fiberServer := server.New(uc)
 	fiberServer.RegisterFiberRoutes()
