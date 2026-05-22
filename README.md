@@ -1,91 +1,91 @@
 # gateway-service
 
-`gateway-service` is an API validation gateway foundation for the assignment flow.
+`gateway-service` is the validation gateway for the assignment. It sits between edge routing (ALB/nginx) and backend services.
 
-It sits between an external gateway (ALB/nginx) and backend services, and is built to support this middleware chain incrementally:
-
+Current middleware order:
 1. Authentication
-2. Rate Limiting
-3. Tier Access Control
-4. Feature Gating
+2. Rate Limiting (next phase)
+3. Tier Access Control (next phase)
+4. Feature Gating (next phase)
 5. Route Resolution
 6. Reverse Proxy
 
-Phase 1 currently focuses on route resolution and proxy foundations with a clean layered architecture.
-Route mappings now use PostgreSQL as the source of truth and are loaded into memory at startup.
-
-## Folder Structure (First-Time Reader Guide)
-
-Each layer uses a small index file for interfaces and one folder per table/feature.
+## Folder Structure
 
 ```text
 cmd/
-  api/                  -> gateway bootstrap and dependency wiring
-  seed-routes/          -> DB seed script for endpoint_routes
-  mock-backends/        -> mock upstream server
+  api/            -> main service bootstrap
+  seed-routes/    -> seed endpoint_routes table
+  seed-auth/      -> seed api_keys table
+  mock-backends/  -> local mock upstream/profile server
 
-external/               -> outbound adapters (HTTP/stub)
+external/
+  http_upstream_client.go
+  stub_upstream_client.go
+  auth_context_client.go
+  stub_auth_context_client.go
 
 internal/
-  controller/           -> HTTP handlers
-  server/               -> Fiber app + middleware + route registration
-
+  controller/
+    gateway_controller.go
+    auth_controller.go
+  server/
+    routes.go
+    middleware/auth.go
   domain/
-    errors.go           -> shared domain errors
-    routes/models.go    -> route DTOs (EndpointRoute, CacheStatus)
-    gateway/models.go   -> gateway request/response DTOs
-
+    errors.go
+    routes/models.go
+    gateway/models.go
+    auth/models.go
+    auth/errors.go
   repository/
-    repository.go       -> parent Repository struct + interfaces + New()
+    repository.go
     routes/
-      repository.go     -> interface + GORM implementation
-      models.go         -> GORM model + ToDomain conversion
-      seed.go           -> default seed rows
-
+      repository.go
+      models.go
+      seed.go
+    auth/
+      repository.go
+      models.go
+      seed.go
   usecase/
-    usecase.go          -> parent Usecase struct + interfaces + New()
+    usecase.go
     gateway/
-      usecase.go        -> gateway.Usecase + UpstreamClient interfaces
-      service.go        -> business logic implementation
-      helper.go         -> route normalization/matching helpers
-
-  config/               -> env config loader
-  database/             -> DB init + automigrate helper
+      usecase.go
+      service.go
+      helper.go
+    auth/
+      usecase.go
+      service.go
+  config/
+  database/
 ```
 
-## Layer Responsibilities
+## Layer Rules
 
-- `controller` only handles HTTP concerns.
-- `usecase/gateway` owns business flow and route cache lifecycle.
-- `repository/routes` owns route persistence and DB access.
-- `external` owns all outbound network calls to upstream services.
-- `domain/*` keeps DTOs per feature area; `domain/errors.go` keeps shared errors.
+- `server -> controller -> usecase -> (repository + external)`.
+- Controllers do HTTP only.
+- Usecases do business logic and orchestration.
+- Repository handles GORM persistence.
+- External handles outbound HTTP clients.
 
-Dependency direction:
+Parent containers:
+- `internal/repository/repository.go` holds all sub-repositories.
+- `internal/usecase/usecase.go` holds all sub-usecases.
 
-`server -> controller -> usecase -> (repository + external)`, with `domain` shared.
+## Runtime Flow
 
-When adding a new table later:
-1. Add interface alias + field on parent `Repository` struct in `repository/repository.go`.
-2. Wire sub-repo in `repository.New()`.
-3. Create `repository/<table>/` with `repository.go`, `models.go`.
-4. Mirror in `domain/<table>/` and `usecase/<feature>/`, then wire in parent `usecase.New()`.
+- `/v1/*` requests pass auth middleware first.
+- Valid key -> auth context is loaded and attached to request locals.
+- Request continues to existing route resolution + proxy flow.
 
-Pass `*repository.Repository` / `*usecase.Usecase` across layers for cross-feature access.
-
-## Request Lifecycle (Current Phase)
-
-1. Request enters Fiber route in `controller`.
-2. `usecase` normalizes incoming path (including dynamic routes).
-3. `usecase` resolves route from in-memory cache loaded at startup.
-4. `external` adapter forwards request to upstream service.
-5. Upstream response is returned to client with status/body passthrough.
-
-No route mapping means `404`, invalid method on known route means `405`, upstream failures map to `502`.
+Error behavior:
+- Missing/invalid/expired/revoked key -> `401`.
+- Unknown route -> `404`.
+- Invalid method -> `405`.
+- Upstream failure -> `502`.
 
 ## Run Locally
-
-Gateway reads route mappings from Postgres at startup, so start the database first.
 
 ### 1) Start Postgres
 
@@ -93,75 +93,62 @@ Gateway reads route mappings from Postgres at startup, so start the database fir
 make docker-db
 ```
 
-This starts only the `psql_bp` container on port `5432` (from `.env`).
-
-### 2) Seed route mappings
+### 2) Seed DB tables
 
 ```bash
 make seed-routes
+make seed-auth
 ```
 
-Run once after DB is up (or again when defaults change). This auto-migrates `endpoint_routes` and upserts assignment routes.
-
-### 3) Start mock backends (separate terminal)
+### 3) Start mock backends
 
 ```bash
 make run-mocks
 ```
 
-Serves assignment endpoints on `http://localhost:8090`.
-
-### 4) Start gateway service
+### 4) Start gateway
 
 ```bash
 make run
 ```
 
-Gateway listens on `http://localhost:8080`.
+## Admin/Auth Endpoints
 
-When gateway starts, it loads the latest routes from DB into the in-memory cache.
+- `POST /admin/v1/auth/keys` -> create key
+- `GET /admin/v1/auth/keys?limit=50` -> list keys
+- `POST /admin/v1/auth/keys/:id/revoke` -> revoke key
+
+Sample key from auth seed:
+- `sk_live_demo_key_1`
+- `sk_live_demo_key_2`
+
+Use in request:
+
+```bash
+curl -X POST http://localhost:8080/v1/translate \
+  -H "Authorization: Bearer sk_live_demo_key_1"
+```
 
 ## Environment Variables
 
-Core variables used by phase 1:
-
-- `PORT` (gateway port, default `8080`)
+- `PORT` (default `8080`)
 - `UPSTREAM_TIMEOUT_MS` (default `5000`)
-- `USE_STUB_EXTERNAL` (`true` uses in-process external stub, `false` uses real HTTP client)
+- `AUTH_CONTEXT_TIMEOUT_MS` (default `50`)
+- `USE_STUB_EXTERNAL` (`true` uses local stubs for upstream + auth context)
 - `TRANSLATE_SERVICE_URL`
 - `TRANSLITERATE_SERVICE_URL`
 - `SPEECH_SERVICE_URL`
 - `AGENTS_SERVICE_URL`
+- `PROFILE_SERVICE_URL`
 - `MOCK_BACKENDS_PORT` (default `8090`)
-
-By default, all service URLs point to the local mock backend server on `:8090`.
-
-## Manual Verification (Smoke)
-
-With gateway running on `:8080`:
-
-```bash
-curl -X POST http://localhost:8080/v1/translate
-curl -X POST http://localhost:8080/v1/transliterate
-curl -X POST http://localhost:8080/v1/speech-to-text
-curl -X POST http://localhost:8080/v1/text-to-speech
-curl -X POST http://localhost:8080/v1/translate/batch
-curl -X POST http://localhost:8080/v1/speech-to-text-translate
-curl -X POST http://localhost:8080/v1/agents/create
-curl http://localhost:8080/v1/agents/agent_123/analytics
-curl http://localhost:8080/health
-```
 
 ## Make Targets
 
-- `make build` -> build gateway binary
-- `make build-mocks` -> build mock backend binary
 - `make run` -> run gateway
 - `make run-mocks` -> run mock backends
-- `make seed-routes` -> auto-migrate and upsert route mappings
-- `make docker-db` -> start Postgres only (detached)
-- `make docker-run` -> start all docker compose services
-- `make docker-down` -> stop docker compose services
-- `make watch` -> live reload mode with `air`
+- `make seed-routes` -> seed route mappings
+- `make seed-auth` -> seed API keys
+- `make docker-db` -> start Postgres only
+- `make docker-run` -> start all compose services
+- `make docker-down` -> stop compose services
 - `make test` -> run tests
-- `make clean` -> clean generated binaries

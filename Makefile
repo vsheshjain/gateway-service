@@ -17,6 +17,10 @@ build-seeder:
 	@echo "Building routes seed binary..."
 	@go build -o seed-routes cmd/seed-routes/main.go
 
+build-auth-seeder:
+	@echo "Building auth seed binary..."
+	@go build -o seed-auth cmd/seed-auth/main.go
+
 # Run the application
 run:
 	@go run cmd/api/main.go
@@ -26,6 +30,9 @@ run-mocks:
 
 seed-routes:
 	@go run cmd/seed-routes/main.go
+
+seed-auth:
+	@go run cmd/seed-auth/main.go
 # Start only Postgres (required before make run / make seed-routes)
 docker-db:
 	@if docker compose up psql_bp -d 2>/dev/null; then \
@@ -68,6 +75,7 @@ clean:
 	@rm -f main
 	@rm -f mock-backends
 	@rm -f seed-routes
+	@rm -f seed-auth
 
 # Live Reload
 watch:
@@ -86,4 +94,4 @@ watch:
             fi; \
         fi
 
-.PHONY: all build build-mocks build-seeder run run-mocks seed-routes test clean watch docker-db docker-run docker-down itest
+.PHONY: all build build-mocks build-seeder build-auth-seeder run run-mocks seed-routes seed-auth test clean watch docker-db docker-run docker-down itest

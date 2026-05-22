@@ -12,10 +12,10 @@ import (
 	"gateway-service/internal/config"
 	"gateway-service/internal/database"
 	"gateway-service/internal/repository"
+	authrepo "gateway-service/internal/repository/auth"
 	"gateway-service/internal/repository/routes"
 	"gateway-service/internal/server"
 	"gateway-service/internal/usecase"
-	"gateway-service/internal/usecase/gateway"
 
 	_ "github.com/joho/godotenv/autoload"
 )
@@ -45,7 +45,7 @@ func main() {
 		log.Fatalf("config load failed: %v", err)
 	}
 
-	gormDB, err := database.InitGormWithAutoMigrate(cfg.PostgresDSN(), &routes.Model{})
+	gormDB, err := database.InitGormWithAutoMigrate(cfg.PostgresDSN(), &routes.Model{}, &authrepo.Model{})
 	if err != nil {
 		log.Fatalf("database init failed: %v", err)
 	}
@@ -55,14 +55,21 @@ func main() {
 		log.Fatalf("repository init failed: %v", err)
 	}
 
-	var upstreamClient gateway.UpstreamClient
+	var upstreamClient usecase.UpstreamClient
 	if cfg.UseStubExternal {
 		upstreamClient = external.NewStubUpstreamClient()
 	} else {
 		upstreamClient = external.NewHTTPUpstreamClient(cfg.UpstreamTimeout)
 	}
 
-	uc := usecase.New(repo, upstreamClient)
+	var authContextClient usecase.AuthContextClient
+	if cfg.UseStubExternal {
+		authContextClient = external.NewStubAuthContextClient()
+	} else {
+		authContextClient = external.NewHTTPAuthContextClient(cfg.ProfileServiceURL, cfg.AuthContextTimeout)
+	}
+
+	uc := usecase.New(repo, upstreamClient, authContextClient)
 	if err := uc.Gateway.LoadRoutes(context.Background()); err != nil {
 		log.Fatalf("route cache bootstrap failed: %v", err)
 	}

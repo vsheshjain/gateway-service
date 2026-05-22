@@ -6,6 +6,8 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/cors"
+
+	servermw "gateway-service/internal/server/middleware"
 )
 
 func (s *FiberServer) RegisterFiberRoutes() {
@@ -29,8 +31,11 @@ func (s *FiberServer) RegisterFiberRoutes() {
 
 	s.App.Get("/health", s.healthHandler)
 
-	v1 := s.App.Group("/v1")
-	s.controller.RegisterRoutes(v1)
+	adminAuth := s.App.Group("/admin/v1/auth")
+	s.authController.RegisterRoutes(adminAuth)
+
+	v1 := s.App.Group("/v1", servermw.Auth(s.uc))
+	s.gatewayController.RegisterRoutes(v1)
 
 }
 

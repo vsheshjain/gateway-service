@@ -10,8 +10,9 @@ import (
 type FiberServer struct {
 	*fiber.App
 
-	uc         *usecase.Usecase
-	controller *controller.GatewayController
+	uc                *usecase.Usecase
+	gatewayController *controller.GatewayController
+	authController    *controller.AuthController
 }
 
 func New(uc *usecase.Usecase) *FiberServer {
@@ -20,8 +21,9 @@ func New(uc *usecase.Usecase) *FiberServer {
 			ServerHeader: "gateway-service",
 			AppName:      "gateway-service",
 		}),
-		uc:         uc,
-		controller: controller.NewGatewayController(uc),
+		uc:                uc,
+		gatewayController: controller.NewGatewayController(uc),
+		authController:    controller.NewAuthController(uc),
 	}
 
 	return server

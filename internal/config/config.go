@@ -8,39 +8,44 @@ import (
 )
 
 type AppConfig struct {
-	Port            int
-	UseStubExternal bool
-	UpstreamTimeout time.Duration
-	ServiceBaseURLs map[string]string
-	DBHost          string
-	DBPort          int
-	DBName          string
-	DBUser          string
-	DBPassword      string
-	DBSchema        string
+	Port               int
+	UseStubExternal    bool
+	UpstreamTimeout    time.Duration
+	AuthContextTimeout time.Duration
+	ServiceBaseURLs    map[string]string
+	ProfileServiceURL  string
+	DBHost             string
+	DBPort             int
+	DBName             string
+	DBUser             string
+	DBPassword         string
+	DBSchema           string
 }
 
 func Load() (AppConfig, error) {
 	port := intWithDefault("PORT", 8080)
 	timeoutMs := intWithDefault("UPSTREAM_TIMEOUT_MS", 5000)
+	authTimeoutMs := intWithDefault("AUTH_CONTEXT_TIMEOUT_MS", 50)
 	useStub := boolWithDefault("USE_STUB_EXTERNAL", false)
 
 	cfg := AppConfig{
-		Port:            port,
-		UseStubExternal: useStub,
-		UpstreamTimeout: time.Duration(timeoutMs) * time.Millisecond,
+		Port:               port,
+		UseStubExternal:    useStub,
+		UpstreamTimeout:    time.Duration(timeoutMs) * time.Millisecond,
+		AuthContextTimeout: time.Duration(authTimeoutMs) * time.Millisecond,
 		ServiceBaseURLs: map[string]string{
 			"translate-service":     stringWithDefault("TRANSLATE_SERVICE_URL", "http://localhost:8090"),
 			"transliterate-service": stringWithDefault("TRANSLITERATE_SERVICE_URL", "http://localhost:8090"),
 			"speech-service":        stringWithDefault("SPEECH_SERVICE_URL", "http://localhost:8090"),
 			"agents-service":        stringWithDefault("AGENTS_SERVICE_URL", "http://localhost:8090"),
 		},
-		DBHost:     stringWithDefault("BLUEPRINT_DB_HOST", "localhost"),
-		DBPort:     intWithDefault("BLUEPRINT_DB_PORT", 5432),
-		DBName:     stringWithDefault("BLUEPRINT_DB_DATABASE", "blueprint"),
-		DBUser:     stringWithDefault("BLUEPRINT_DB_USERNAME", "melkey"),
-		DBPassword: stringWithDefault("BLUEPRINT_DB_PASSWORD", "password1234"),
-		DBSchema:   stringWithDefault("BLUEPRINT_DB_SCHEMA", "public"),
+		ProfileServiceURL: stringWithDefault("PROFILE_SERVICE_URL", "http://localhost:8090"),
+		DBHost:            stringWithDefault("BLUEPRINT_DB_HOST", "localhost"),
+		DBPort:            intWithDefault("BLUEPRINT_DB_PORT", 5432),
+		DBName:            stringWithDefault("BLUEPRINT_DB_DATABASE", "blueprint"),
+		DBUser:            stringWithDefault("BLUEPRINT_DB_USERNAME", "melkey"),
+		DBPassword:        stringWithDefault("BLUEPRINT_DB_PASSWORD", "password1234"),
+		DBSchema:          stringWithDefault("BLUEPRINT_DB_SCHEMA", "public"),
 	}
 
 	if cfg.Port <= 0 {
@@ -48,6 +53,9 @@ func Load() (AppConfig, error) {
 	}
 	if cfg.UpstreamTimeout <= 0 {
 		return AppConfig{}, fmt.Errorf("invalid UPSTREAM_TIMEOUT_MS: %d", timeoutMs)
+	}
+	if cfg.AuthContextTimeout <= 0 {
+		return AppConfig{}, fmt.Errorf("invalid AUTH_CONTEXT_TIMEOUT_MS: %d", authTimeoutMs)
 	}
 
 	return cfg, nil
