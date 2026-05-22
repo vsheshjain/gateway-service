@@ -4,7 +4,7 @@
 
 Current middleware order:
 1. Authentication
-2. Rate Limiting (next phase)
+2. Rate Limiting
 3. Tier Access Control (next phase)
 4. Feature Gating (next phase)
 5. Route Resolution
@@ -17,6 +17,7 @@ cmd/
   api/            -> main service bootstrap
   seed-routes/    -> seed endpoint_routes table
   seed-auth/      -> seed api_keys table
+  seed-rate-limits/ -> seed tier_rate_limits table
   mock-backends/  -> local mock upstream/profile server
 
 external/
@@ -24,6 +25,8 @@ external/
   stub_upstream_client.go
   auth_context_client.go
   stub_auth_context_client.go
+  ratelimit/
+    redis_store.go
 
 internal/
   controller/
@@ -38,6 +41,8 @@ internal/
     gateway/models.go
     auth/models.go
     auth/errors.go
+    ratelimit/models.go
+    ratelimit/errors.go
   repository/
     repository.go
     routes/
@@ -48,6 +53,10 @@ internal/
       repository.go
       models.go
       seed.go
+    ratelimit/
+      repository.go
+      models.go
+      seed.go
   usecase/
     usecase.go
     gateway/
@@ -55,6 +64,9 @@ internal/
       service.go
       helper.go
     auth/
+      usecase.go
+      service.go
+    ratelimit/
       usecase.go
       service.go
   config/
@@ -87,30 +99,47 @@ Error behavior:
 
 ## Run Locally
 
+Start dependencies in this order. **Redis must be running before the gateway** — startup pings Redis and exits if it is unreachable (rate limiting is required, not optional).
+
 ### 1) Start Postgres
 
 ```bash
 make docker-db
 ```
 
-### 2) Seed DB tables
+### 2) Start Redis
+
+```bash
+make docker-redis
+```
+
+Confirm Redis is up (default `localhost:6379`) before continuing. `USE_STUB_EXTERNAL` only stubs upstream/auth HTTP clients; rate limiting always uses Redis.
+
+### 3) Seed DB tables
 
 ```bash
 make seed-routes
 make seed-auth
+make seed-rate-limits
 ```
 
-### 3) Start mock backends
+### 4) Start mock backends
+
+In a separate terminal:
 
 ```bash
 make run-mocks
 ```
 
-### 4) Start gateway
+### 5) Start gateway
+
+In another terminal (with Postgres, Redis, and seeds already done):
 
 ```bash
 make run
 ```
+
+If you see `redis startup check failed`, start Redis with `make docker-redis` and retry.
 
 ## Admin/Auth Endpoints
 
@@ -134,7 +163,12 @@ curl -X POST http://localhost:8080/v1/translate \
 - `PORT` (default `8080`)
 - `UPSTREAM_TIMEOUT_MS` (default `5000`)
 - `AUTH_CONTEXT_TIMEOUT_MS` (default `50`)
+- `RATE_LIMIT_CACHE_REFRESH_SEC` (default `60`)
 - `USE_STUB_EXTERNAL` (`true` uses local stubs for upstream + auth context)
+- `REDIS_HOST` (default `localhost`)
+- `REDIS_PORT` (default `6379`)
+- `REDIS_PASSWORD` (default empty)
+- `REDIS_DB` (default `0`)
 - `TRANSLATE_SERVICE_URL`
 - `TRANSLITERATE_SERVICE_URL`
 - `SPEECH_SERVICE_URL`
@@ -148,7 +182,92 @@ curl -X POST http://localhost:8080/v1/translate \
 - `make run-mocks` -> run mock backends
 - `make seed-routes` -> seed route mappings
 - `make seed-auth` -> seed API keys
+- `make seed-rate-limits` -> seed tier rate limits
 - `make docker-db` -> start Postgres only
+- `make docker-redis` -> start Redis only
 - `make docker-run` -> start all compose services
 - `make docker-down` -> stop compose services
 - `make test` -> run tests
+
+## Rate Limit Validation
+
+Requires the full local stack: Postgres, Redis, seeds, mock backends (`:8090`), and gateway (`:8080`).
+
+With `USE_STUB_EXTERNAL=false`, auth context is loaded from the mock profile API (`GET /v1/user/profile/:profile_id`), which returns **tier `pro`** (capacity **200**, refill **3/sec**). Bucket key format: `ratelimit:<profile_id>:<tier>` (e.g. `ratelimit:profile001:pro`).
+
+Seeded keys:
+
+| API key | Profile ID |
+|---------|------------|
+| `sk_live_demo_key_1` | `profile001` |
+| `sk_live_demo_key_2` | `profile002` |
+
+### 1) Confirm profile API (mock)
+
+```bash
+curl -sS http://localhost:8090/v1/user/profile/profile001
+```
+
+Expected JSON includes `"tier": "pro"` and `"status": "active"`.
+
+### 2) Single proxied request (should pass)
+
+```bash
+curl -sS -X POST http://localhost:8080/v1/translate \
+  -H "Authorization: Bearer sk_live_demo_key_1" \
+  -H "Content-Type: application/json" \
+  -d '{"text":"hello"}'
+```
+
+### 3) Burst until rate limited (429)
+
+Pro tier allows **200** requests in a burst; send more than that quickly:
+
+```bash
+for i in $(seq 1 220); do
+  code=$(curl -s -o /dev/null -w "%{http_code}" \
+    -X POST http://localhost:8080/v1/translate \
+    -H "Authorization: Bearer sk_live_demo_key_1" \
+    -H "Content-Type: application/json" \
+    -d '{"text":"hello"}')
+  echo "req=$i status=$code"
+  if [ "$code" = "429" ]; then
+    echo "rate limited at request $i"
+    break
+  fi
+done
+```
+
+On `429`, the gateway returns:
+
+```json
+{
+  "error": "rate_limit_exceeded",
+  "message": "Rate limit exceeded for current subscription tier."
+}
+```
+
+### 4) Inspect 429 response body
+
+Run after the bucket is exhausted (step 3):
+
+```bash
+curl -sS -X POST http://localhost:8080/v1/translate \
+  -H "Authorization: Bearer sk_live_demo_key_1" \
+  -H "Content-Type: application/json" \
+  -d '{"text":"hello"}' \
+  -w "\nhttp_code=%{http_code}\n"
+```
+
+### 5) Second profile (separate bucket)
+
+```bash
+curl -sS -X POST http://localhost:8080/v1/translate \
+  -H "Authorization: Bearer sk_live_demo_key_2" \
+  -H "Content-Type: application/json" \
+  -d '{"text":"hello"}'
+```
+
+Uses `profile002` → `ratelimit:profile002:pro`, independent of `profile001`.
+
+**Note:** With `USE_STUB_EXTERNAL=true`, auth context is stubbed but still returns tier `pro`; rate limiting still uses Redis the same way. To test **free** tier limits (burst **20**), the profile API (or stub) must return `"tier": "free"` for that profile.

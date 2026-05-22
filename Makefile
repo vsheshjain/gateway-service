@@ -21,6 +21,10 @@ build-auth-seeder:
 	@echo "Building auth seed binary..."
 	@go build -o seed-auth cmd/seed-auth/main.go
 
+build-rate-limit-seeder:
+	@echo "Building rate-limit seed binary..."
+	@go build -o seed-rate-limits cmd/seed-rate-limits/main.go
+
 # Run the application
 run:
 	@go run cmd/api/main.go
@@ -33,6 +37,9 @@ seed-routes:
 
 seed-auth:
 	@go run cmd/seed-auth/main.go
+
+seed-rate-limits:
+	@go run cmd/seed-rate-limits/main.go
 # Start only Postgres (required before make run / make seed-routes)
 docker-db:
 	@if docker compose up psql_bp -d 2>/dev/null; then \
@@ -40,6 +47,15 @@ docker-db:
 	else \
 		echo "Falling back to Docker Compose V1"; \
 		docker-compose up psql_bp -d; \
+	fi
+
+# Start only Redis (required for non-stub rate limiting)
+docker-redis:
+	@if docker compose up redis_bp -d 2>/dev/null; then \
+		: ; \
+	else \
+		echo "Falling back to Docker Compose V1"; \
+		docker-compose up redis_bp -d; \
 	fi
 
 # Create all compose services (Postgres + mock backends in Docker)
@@ -76,6 +92,7 @@ clean:
 	@rm -f mock-backends
 	@rm -f seed-routes
 	@rm -f seed-auth
+	@rm -f seed-rate-limits
 
 # Live Reload
 watch:
@@ -94,4 +111,4 @@ watch:
             fi; \
         fi
 
-.PHONY: all build build-mocks build-seeder build-auth-seeder run run-mocks seed-routes seed-auth test clean watch docker-db docker-run docker-down itest
+.PHONY: all build build-mocks build-seeder build-auth-seeder build-rate-limit-seeder run run-mocks seed-routes seed-auth seed-rate-limits test clean watch docker-db docker-redis docker-run docker-down itest

@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	domaingw "gateway-service/internal/domain/gateway"
@@ -26,10 +27,7 @@ func TestHandler(t *testing.T) {
 	s := New(uc)
 	s.RegisterFiberRoutes()
 
-	req, err := http.NewRequest("GET", "/", nil)
-	if err != nil {
-		t.Fatalf("error creating request. Err: %v", err)
-	}
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
 
 	resp, err := s.App.Test(req)
 	if err != nil {

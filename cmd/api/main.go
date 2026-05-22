@@ -9,10 +9,12 @@ import (
 	"time"
 
 	"gateway-service/external"
+	ext_ratelimit "gateway-service/external/ratelimit"
 	"gateway-service/internal/config"
 	"gateway-service/internal/database"
 	"gateway-service/internal/repository"
 	authrepo "gateway-service/internal/repository/auth"
+	ratelimitrepo "gateway-service/internal/repository/ratelimit"
 	"gateway-service/internal/repository/routes"
 	"gateway-service/internal/server"
 	"gateway-service/internal/usecase"
@@ -45,7 +47,12 @@ func main() {
 		log.Fatalf("config load failed: %v", err)
 	}
 
-	gormDB, err := database.InitGormWithAutoMigrate(cfg.PostgresDSN(), &routes.Model{}, &authrepo.Model{})
+	gormDB, err := database.InitGormWithAutoMigrate(
+		cfg.PostgresDSN(),
+		&routes.Model{},
+		&authrepo.Model{},
+		&ratelimitrepo.Model{},
+	)
 	if err != nil {
 		log.Fatalf("database init failed: %v", err)
 	}
@@ -69,10 +76,21 @@ func main() {
 		authContextClient = external.NewHTTPAuthContextClient(cfg.ProfileServiceURL, cfg.AuthContextTimeout)
 	}
 
-	uc := usecase.New(repo, upstreamClient, authContextClient)
+	rateLimitStore := ext_ratelimit.NewRedisStore(cfg.RedisAddr(), cfg.RedisPassword, cfg.RedisDB)
+	redisStartupCtx, cancelRedisStartup := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancelRedisStartup()
+	if err := rateLimitStore.Ping(redisStartupCtx); err != nil {
+		log.Fatalf("redis startup check failed: %v", err)
+	}
+
+	uc := usecase.New(repo, upstreamClient, authContextClient, rateLimitStore)
 	if err := uc.Gateway.LoadRoutes(context.Background()); err != nil {
 		log.Fatalf("route cache bootstrap failed: %v", err)
 	}
+	if err := uc.RateLimit.LoadTierConfigs(context.Background()); err != nil {
+		log.Fatalf("rate limit cache bootstrap failed: %v", err)
+	}
+	uc.RateLimit.StartTierConfigRefresh(context.Background(), cfg.RateLimitCacheRefreshInterval)
 
 	fiberServer := server.New(uc)
 	fiberServer.RegisterFiberRoutes()

@@ -63,7 +63,7 @@ func registerRoutes(app *fiber.App) {
 	app.Get("/v1/user/profile/:profile_id", func(c *fiber.Ctx) error {
 		return c.JSON(fiber.Map{
 			"profile_id": c.Params("profile_id"),
-			"tier":       "pro",
+			"tier":       "free",
 			"status":     "active",
 			"feature_flags": fiber.Map{
 				"speech_to_text_enabled": true,

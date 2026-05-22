@@ -34,7 +34,7 @@ func (s *FiberServer) RegisterFiberRoutes() {
 	adminAuth := s.App.Group("/admin/v1/auth")
 	s.authController.RegisterRoutes(adminAuth)
 
-	v1 := s.App.Group("/v1", servermw.Auth(s.uc))
+	v1 := s.App.Group("/v1", servermw.Auth(s.uc), servermw.RateLimit(s.uc))
 	s.gatewayController.RegisterRoutes(v1)
 
 }
