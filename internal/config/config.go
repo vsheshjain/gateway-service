@@ -13,8 +13,9 @@ type AppConfig struct {
 	UpstreamTimeout                time.Duration
 	AuthContextTimeout             time.Duration
 	RateLimitCacheRefreshInterval  time.Duration
-	TierPolicyCacheRefreshInterval time.Duration
-	ServiceBaseURLs                map[string]string
+	TierPolicyCacheRefreshInterval  time.Duration
+	FeatureGateCacheRefreshInterval time.Duration
+	ServiceBaseURLs                 map[string]string
 	ProfileServiceURL              string
 	RedisHost                      string
 	RedisPort                      int
@@ -34,6 +35,7 @@ func Load() (AppConfig, error) {
 	authTimeoutMs := intWithDefault("AUTH_CONTEXT_TIMEOUT_MS", 50)
 	rateLimitRefreshSec := intWithDefault("RATE_LIMIT_CACHE_REFRESH_SEC", 60)
 	tierPolicyRefreshSec := intWithDefault("TIER_POLICY_CACHE_REFRESH_SEC", 60)
+	featureGateRefreshSec := intWithDefault("FEATURE_GATE_CACHE_REFRESH_SEC", 60)
 	useStub := boolWithDefault("USE_STUB_EXTERNAL", false)
 
 	cfg := AppConfig{
@@ -42,7 +44,8 @@ func Load() (AppConfig, error) {
 		UpstreamTimeout:                time.Duration(timeoutMs) * time.Millisecond,
 		AuthContextTimeout:             time.Duration(authTimeoutMs) * time.Millisecond,
 		RateLimitCacheRefreshInterval:  time.Duration(rateLimitRefreshSec) * time.Second,
-		TierPolicyCacheRefreshInterval: time.Duration(tierPolicyRefreshSec) * time.Second,
+		TierPolicyCacheRefreshInterval:  time.Duration(tierPolicyRefreshSec) * time.Second,
+		FeatureGateCacheRefreshInterval: time.Duration(featureGateRefreshSec) * time.Second,
 		ServiceBaseURLs: map[string]string{
 			"translate-service":     stringWithDefault("TRANSLATE_SERVICE_URL", "http://localhost:8090"),
 			"transliterate-service": stringWithDefault("TRANSLITERATE_SERVICE_URL", "http://localhost:8090"),
@@ -76,6 +79,9 @@ func Load() (AppConfig, error) {
 	}
 	if cfg.TierPolicyCacheRefreshInterval <= 0 {
 		return AppConfig{}, fmt.Errorf("invalid TIER_POLICY_CACHE_REFRESH_SEC: %d", tierPolicyRefreshSec)
+	}
+	if cfg.FeatureGateCacheRefreshInterval <= 0 {
+		return AppConfig{}, fmt.Errorf("invalid FEATURE_GATE_CACHE_REFRESH_SEC: %d", featureGateRefreshSec)
 	}
 	if cfg.RedisPort <= 0 {
 		return AppConfig{}, fmt.Errorf("invalid REDIS_PORT: %d", cfg.RedisPort)

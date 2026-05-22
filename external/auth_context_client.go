@@ -46,6 +46,7 @@ func (h *HTTPAuthContextClient) FetchAuthContext(ctx context.Context, profileID 
 		ProfileID    string          `json:"profile_id"`
 		Tier         string          `json:"tier"`
 		Status       string          `json:"status"`
+		Cohorts      []string        `json:"cohorts"`
 		FeatureFlags map[string]bool `json:"feature_flags"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
@@ -56,6 +57,7 @@ func (h *HTTPAuthContextClient) FetchAuthContext(ctx context.Context, profileID 
 		ProfileID:    payload.ProfileID,
 		Tier:         payload.Tier,
 		Status:       payload.Status,
+		Cohorts:      payload.Cohorts,
 		FeatureFlags: payload.FeatureFlags,
 	}, nil
 }

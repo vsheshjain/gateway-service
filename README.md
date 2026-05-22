@@ -6,7 +6,7 @@ Current middleware order:
 1. Authentication
 2. Rate Limiting
 3. Tier Access Control
-4. Feature Gating (next phase)
+4. Feature Gating
 5. Route Resolution
 6. Reverse Proxy
 
@@ -19,6 +19,7 @@ cmd/
   seed-auth/      -> seed api_keys table
   seed-rate-limits/ -> seed tier_rate_limits table
   seed-tier-access/ -> seed tiers + tier_endpoint_permissions tables
+  seed-feature-gate/ -> seed config_variables + config_variable_rules tables
   mock-backends/  -> local mock upstream/profile server
 
 external/
@@ -38,6 +39,7 @@ internal/
     middleware/auth.go
     middleware/rate_limit.go
     middleware/tier_access.go
+    middleware/feature_gate.go
   domain/
     errors.go
     routes/models.go
@@ -46,6 +48,8 @@ internal/
     auth/errors.go
     ratelimit/models.go
     ratelimit/errors.go
+    featuregate/models.go
+    featuregate/errors.go
   repository/
     repository.go
     routes/
@@ -64,6 +68,10 @@ internal/
       repository.go
       models.go
       seed.go
+    featuregate/
+      repository.go
+      models.go
+      seed.go
   usecase/
     usecase.go
     gateway/
@@ -77,6 +85,9 @@ internal/
       usecase.go
       service.go
     tieraccess/
+      usecase.go
+      service.go
+    featuregate/
       usecase.go
       service.go
   config/
@@ -132,6 +143,7 @@ make seed-routes
 make seed-auth
 make seed-rate-limits
 make seed-tier-access
+make seed-feature-gate
 ```
 
 ### 4) Start mock backends
@@ -176,6 +188,7 @@ curl -X POST http://localhost:8080/v1/translate \
 - `AUTH_CONTEXT_TIMEOUT_MS` (default `50`)
 - `RATE_LIMIT_CACHE_REFRESH_SEC` (default `60`)
 - `TIER_POLICY_CACHE_REFRESH_SEC` (default `60`)
+- `FEATURE_GATE_CACHE_REFRESH_SEC` (default `60`)
 - `USE_STUB_EXTERNAL` (`true` uses local stubs for upstream + auth context)
 - `REDIS_HOST` (default `localhost`)
 - `REDIS_PORT` (default `6379`)
@@ -196,6 +209,7 @@ curl -X POST http://localhost:8080/v1/translate \
 - `make seed-auth` -> seed API keys
 - `make seed-rate-limits` -> seed tier rate limits
 - `make seed-tier-access` -> seed tier endpoint permissions
+- `make seed-feature-gate` -> seed config variables and rules
 - `make docker-db` -> start Postgres only
 - `make docker-redis` -> start Redis only
 - `make docker-run` -> start all compose services
@@ -333,3 +347,92 @@ Expect `403` with:
 ### Other tiers (optional)
 
 With mock returning `"tier": "pro"`, `POST /v1/translate` is allowed; `POST /v1/agents/create` is denied (enterprise-only). With `USE_STUB_EXTERNAL=true`, the auth stub returns tier `pro` (not `free`) — use HTTP profile client or change the stub to test free tier behavior.
+
+## Feature Gating Validation
+
+Feature gating runs **after** tier access. Gated routes today:
+
+| Method | Route | Config variable | Deny when value |
+|--------|-------|-----------------|-----------------|
+| `POST` | `/v1/speech-to-text`, `/v1/text-to-speech`, `/v1/speech-to-text-translate` | `speech_to_text_enabled` | `0` |
+| `POST` | `/v1/agents/create` | `block_inference_for_users` | `1` |
+| `GET` | `/v1/agents/{id}/analytics` | `block_inference_for_users` | `1` |
+
+Requires seeds through `make seed-feature-gate`, mock backends, and gateway running. Profile API (`USE_STUB_EXTERNAL=false`) returns cohorts used by rules:
+
+| Profile ID | API key | Cohorts (mock) |
+|------------|---------|----------------|
+| `profile001` | `sk_live_demo_key_1` | `under_18` |
+| `profile002` | `sk_live_demo_key_2` | `speech_disabled` |
+
+Seeded rules (priority DESC, first match wins):
+
+- `block_inference_for_users`: default `0`; priority `200` `profile001` → `0` (VIP override); priority `100` cohort `under_18` → `1`.
+- `speech_to_text_enabled`: default `1`; cohort `speech_disabled` → `0`.
+
+**Note:** Default mock tier is `free`. Pro/enterprise-only gated endpoints return `tier_access_denied` before feature gate. To hit `feature_gate_denied` via curl, temporarily set the mock profile `tier` to one that allows the endpoint (e.g. `pro` for speech routes on `profile002` in `cmd/mock-backends/main.go`). Rule precedence is covered in `internal/usecase/featuregate/service_test.go`.
+
+### No gate on route (pass)
+
+`POST /v1/translate` is not bound to a config variable:
+
+```bash
+curl -sS -X POST http://localhost:8080/v1/translate \
+  -H "Authorization: Bearer sk_live_demo_key_1" \
+  -H "Content-Type: application/json" \
+  -d '{"text":"hello"}' \
+  -w "\nhttp_code=%{http_code}\n"
+```
+
+Expect `200` (after auth, rate limit, tier access; feature gate is a no-op).
+
+### Speech disabled cohort (403 feature gate)
+
+After setting mock `profile002` tier to `pro` (so tier access allows speech):
+
+```bash
+curl -sS http://localhost:8090/v1/user/profile/profile002
+```
+
+```bash
+curl -sS -X POST http://localhost:8080/v1/speech-to-text \
+  -H "Authorization: Bearer sk_live_demo_key_2" \
+  -H "Content-Type: application/json" \
+  -d '{}' \
+  -w "\nhttp_code=%{http_code}\n"
+```
+
+Expect `403`:
+
+```json
+{
+  "error": "feature_gate_denied",
+  "message": "Access to this feature is currently restricted for your account."
+}
+```
+
+### Under-18 inference block (403 feature gate)
+
+After setting mock `profile002` tier to `enterprise` and adding cohort `under_18` (or using a profile with that cohort and enterprise tier), `POST /v1/agents/create` evaluates `block_inference_for_users` to `1`:
+
+```bash
+curl -sS -X POST http://localhost:8080/v1/agents/create \
+  -H "Authorization: Bearer sk_live_demo_key_2" \
+  -H "Content-Type: application/json" \
+  -d '{}' \
+  -w "\nhttp_code=%{http_code}\n"
+```
+
+### VIP profile override (pass)
+
+With mock `profile001` tier `enterprise`, `POST /v1/agents/create` with `sk_live_demo_key_1` is allowed despite `under_18` (priority 200 profile rule sets value `0`):
+
+```bash
+curl -sS -X POST http://localhost:8080/v1/agents/create \
+  -H "Authorization: Bearer sk_live_demo_key_1" \
+  -H "Content-Type: application/json" \
+  -d '{}' \
+  -w "\nhttp_code=%{http_code}\n"
+```
+
+Expect `200` when tier access and feature gate both allow the request.

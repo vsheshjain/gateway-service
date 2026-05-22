@@ -17,6 +17,7 @@ type AuthContext struct {
 	ProfileID    string
 	Tier         string
 	Status       string
+	Cohorts      []string
 	FeatureFlags map[string]bool
 }
 

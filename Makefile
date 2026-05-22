@@ -29,6 +29,10 @@ build-tier-access-seeder:
 	@echo "Building tier-access seed binary..."
 	@go build -o seed-tier-access cmd/seed-tier-access/main.go
 
+build-feature-gate-seeder:
+	@echo "Building feature-gate seed binary..."
+	@go build -o seed-feature-gate cmd/seed-feature-gate/main.go
+
 # Run the application
 run:
 	@go run cmd/api/main.go
@@ -47,6 +51,9 @@ seed-rate-limits:
 
 seed-tier-access:
 	@go run cmd/seed-tier-access/main.go
+
+seed-feature-gate:
+	@go run cmd/seed-feature-gate/main.go
 # Start only Postgres (required before make run / make seed-routes)
 docker-db:
 	@if docker compose up psql_bp -d 2>/dev/null; then \
@@ -101,6 +108,7 @@ clean:
 	@rm -f seed-auth
 	@rm -f seed-rate-limits
 	@rm -f seed-tier-access
+	@rm -f seed-feature-gate
 
 # Live Reload
 watch:
@@ -119,4 +127,4 @@ watch:
             fi; \
         fi
 
-.PHONY: all build build-mocks build-seeder build-auth-seeder build-rate-limit-seeder build-tier-access-seeder run run-mocks seed-routes seed-auth seed-rate-limits seed-tier-access test clean watch docker-db docker-redis docker-run docker-down itest
+.PHONY: all build build-mocks build-seeder build-auth-seeder build-rate-limit-seeder build-tier-access-seeder build-feature-gate-seeder run run-mocks seed-routes seed-auth seed-rate-limits seed-tier-access seed-feature-gate test clean watch docker-db docker-redis docker-run docker-down itest

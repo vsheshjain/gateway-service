@@ -61,10 +61,19 @@ func registerRoutes(app *fiber.App) {
 		})
 	})
 	app.Get("/v1/user/profile/:profile_id", func(c *fiber.Ctx) error {
+		profileID := c.Params("profile_id")
+		cohorts := []string{"under_18"}
+		if profileID == "profile002" {
+			cohorts = []string{"under_18"}
+		} else if profileID == "profile001" {
+			cohorts = []string{"under_18"}
+		}
+
 		return c.JSON(fiber.Map{
-			"profile_id": c.Params("profile_id"),
-			"tier":       "free",
+			"profile_id": profileID,
+			"tier":       "pro",
 			"status":     "active",
+			"cohorts":    cohorts,
 			"feature_flags": fiber.Map{
 				"speech_to_text_enabled": true,
 			},
