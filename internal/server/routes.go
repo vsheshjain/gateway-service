@@ -1,6 +1,9 @@
 package server
 
 import (
+	"fmt"
+	"time"
+
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/cors"
 )
@@ -15,20 +18,41 @@ func (s *FiberServer) RegisterFiberRoutes() {
 		MaxAge:           300,
 	}))
 
-	s.App.Get("/", s.HelloWorldHandler)
+	s.App.Use(requestIDMiddleware)
+
+	s.App.Get("/", func(c *fiber.Ctx) error {
+		return c.JSON(fiber.Map{
+			"service": "gateway-service",
+			"status":  "up",
+		})
+	})
 
 	s.App.Get("/health", s.healthHandler)
 
+	v1 := s.App.Group("/v1")
+	s.controller.RegisterRoutes(v1)
+
 }
 
-func (s *FiberServer) HelloWorldHandler(c *fiber.Ctx) error {
-	resp := fiber.Map{
-		"message": "Hello World",
+func requestIDMiddleware(c *fiber.Ctx) error {
+	requestID := c.Get("X-Request-Id")
+	if requestID == "" {
+		requestID = fmt.Sprintf("req-%d", time.Now().UnixNano())
 	}
 
-	return c.JSON(resp)
+	c.Set("X-Request-Id", requestID)
+	return c.Next()
 }
 
 func (s *FiberServer) healthHandler(c *fiber.Ctx) error {
-	return c.JSON(s.db.Health())
+	status := s.usecase.RouteCacheStatus()
+
+	return c.JSON(fiber.Map{
+		"service":          "gateway-service",
+		"status":           "up",
+		"route_cache":      status.Loaded,
+		"route_count":      status.RouteCount,
+		"route_refreshed":  status.LastRefresh.Format(time.RFC3339),
+		"middleware_chain": "auth -> rate_limit -> tier_access -> feature_gate -> route_resolution -> proxy",
+	})
 }

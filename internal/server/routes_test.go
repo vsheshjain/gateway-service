@@ -1,26 +1,34 @@
 package server
 
 import (
-	"github.com/gofiber/fiber/v2"
+	"context"
+	"gateway-service/internal/domain"
 	"io"
 	"net/http"
 	"testing"
 )
 
+type fakeGatewayUsecase struct{}
+
+func (f *fakeGatewayUsecase) LoadRoutes(_ context.Context) error { return nil }
+func (f *fakeGatewayUsecase) HandleProxy(_ context.Context, _ domain.GatewayRequest) (domain.GatewayResponse, error) {
+	return domain.GatewayResponse{}, nil
+}
+func (f *fakeGatewayUsecase) RouteCacheStatus() domain.RouteCacheStatus {
+	return domain.RouteCacheStatus{Loaded: true}
+}
+
 func TestHandler(t *testing.T) {
-	// Create a Fiber app for testing
-	app := fiber.New()
-	// Inject the Fiber app into the server
-	s := &FiberServer{App: app}
-	// Define a route in the Fiber app
-	app.Get("/", s.HelloWorldHandler)
+	s := New(&fakeGatewayUsecase{})
+	s.RegisterFiberRoutes()
+
 	// Create a test HTTP request
 	req, err := http.NewRequest("GET", "/", nil)
 	if err != nil {
 		t.Fatalf("error creating request. Err: %v", err)
 	}
 	// Perform the request
-	resp, err := app.Test(req)
+	resp, err := s.App.Test(req)
 	if err != nil {
 		t.Fatalf("error making request to server. Err: %v", err)
 	}
@@ -28,7 +36,7 @@ func TestHandler(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("expected status OK; got %v", resp.Status)
 	}
-	expected := "{\"message\":\"Hello World\"}"
+	expected := "{\"service\":\"gateway-service\",\"status\":\"up\"}"
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
 		t.Fatalf("error reading response body. Err: %v", err)

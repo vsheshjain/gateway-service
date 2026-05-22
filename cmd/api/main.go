@@ -3,11 +3,14 @@ package main
 import (
 	"context"
 	"fmt"
+	"gateway-service/external"
+	"gateway-service/internal/config"
+	"gateway-service/internal/database"
+	"gateway-service/internal/repository"
 	"gateway-service/internal/server"
+	"gateway-service/internal/usecase"
 	"log"
-	"os"
 	"os/signal"
-	"strconv"
 	"syscall"
 	"time"
 
@@ -40,8 +43,34 @@ func gracefulShutdown(fiberServer *server.FiberServer, done chan bool) {
 }
 
 func main() {
+	cfg, err := config.Load()
+	if err != nil {
+		log.Fatalf("config load failed: %v", err)
+	}
 
-	server := server.New()
+	gormDB, err := database.InitGormWithAutoMigrate(cfg.PostgresDSN(), &repository.EndpointRouteModel{})
+	if err != nil {
+		log.Fatalf("database init failed: %v", err)
+	}
+
+	routeRepo, err := repository.NewGormRouteRepository(gormDB)
+	if err != nil {
+		log.Fatalf("repository init failed: %v", err)
+	}
+
+	var upstreamClient usecase.UpstreamClient
+	if cfg.UseStubExternal {
+		upstreamClient = external.NewStubUpstreamClient()
+	} else {
+		upstreamClient = external.NewHTTPUpstreamClient(cfg.UpstreamTimeout)
+	}
+
+	gatewayUsecase := usecase.NewGatewayService(routeRepo, upstreamClient)
+	if err := gatewayUsecase.LoadRoutes(context.Background()); err != nil {
+		log.Fatalf("route cache bootstrap failed: %v", err)
+	}
+
+	server := server.New(gatewayUsecase)
 
 	server.RegisterFiberRoutes()
 
@@ -49,8 +78,7 @@ func main() {
 	done := make(chan bool, 1)
 
 	go func() {
-		port, _ := strconv.Atoi(os.Getenv("PORT"))
-		err := server.Listen(fmt.Sprintf(":%d", port))
+		err := server.Listen(fmt.Sprintf(":%d", cfg.Port))
 		if err != nil {
 			panic(fmt.Sprintf("http server error: %s", err))
 		}

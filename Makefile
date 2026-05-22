@@ -9,9 +9,23 @@ build:
 	
 	@go build -o main cmd/api/main.go
 
+build-mocks:
+	@echo "Building mock backends..."
+	@go build -o mock-backends cmd/mock-backends/main.go
+
+build-seeder:
+	@echo "Building routes seed binary..."
+	@go build -o seed-routes cmd/seed-routes/main.go
+
 # Run the application
 run:
 	@go run cmd/api/main.go
+
+run-mocks:
+	@go run cmd/mock-backends/main.go
+
+seed-routes:
+	@go run cmd/seed-routes/main.go
 # Create DB container
 docker-run:
 	@if docker compose up --build 2>/dev/null; then \
@@ -43,6 +57,8 @@ itest:
 clean:
 	@echo "Cleaning..."
 	@rm -f main
+	@rm -f mock-backends
+	@rm -f seed-routes
 
 # Live Reload
 watch:
@@ -61,4 +77,4 @@ watch:
             fi; \
         fi
 
-.PHONY: all build run test clean watch docker-run docker-down itest
+.PHONY: all build build-mocks build-seeder run run-mocks seed-routes test clean watch docker-run docker-down itest

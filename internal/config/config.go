@@ -1,0 +1,101 @@
+package config
+
+import (
+	"fmt"
+	"os"
+	"strconv"
+	"time"
+)
+
+type AppConfig struct {
+	Port            int
+	UseStubExternal bool
+	UpstreamTimeout time.Duration
+	ServiceBaseURLs map[string]string
+	DBHost          string
+	DBPort          int
+	DBName          string
+	DBUser          string
+	DBPassword      string
+	DBSchema        string
+}
+
+func Load() (AppConfig, error) {
+	port := intWithDefault("PORT", 8080)
+	timeoutMs := intWithDefault("UPSTREAM_TIMEOUT_MS", 5000)
+	useStub := boolWithDefault("USE_STUB_EXTERNAL", false)
+
+	cfg := AppConfig{
+		Port:            port,
+		UseStubExternal: useStub,
+		UpstreamTimeout: time.Duration(timeoutMs) * time.Millisecond,
+		ServiceBaseURLs: map[string]string{
+			"translate-service":     stringWithDefault("TRANSLATE_SERVICE_URL", "http://localhost:8090"),
+			"transliterate-service": stringWithDefault("TRANSLITERATE_SERVICE_URL", "http://localhost:8090"),
+			"speech-service":        stringWithDefault("SPEECH_SERVICE_URL", "http://localhost:8090"),
+			"agents-service":        stringWithDefault("AGENTS_SERVICE_URL", "http://localhost:8090"),
+		},
+		DBHost:     stringWithDefault("BLUEPRINT_DB_HOST", "localhost"),
+		DBPort:     intWithDefault("BLUEPRINT_DB_PORT", 5432),
+		DBName:     stringWithDefault("BLUEPRINT_DB_DATABASE", "blueprint"),
+		DBUser:     stringWithDefault("BLUEPRINT_DB_USERNAME", "melkey"),
+		DBPassword: stringWithDefault("BLUEPRINT_DB_PASSWORD", "password1234"),
+		DBSchema:   stringWithDefault("BLUEPRINT_DB_SCHEMA", "public"),
+	}
+
+	if cfg.Port <= 0 {
+		return AppConfig{}, fmt.Errorf("invalid PORT: %d", cfg.Port)
+	}
+	if cfg.UpstreamTimeout <= 0 {
+		return AppConfig{}, fmt.Errorf("invalid UPSTREAM_TIMEOUT_MS: %d", timeoutMs)
+	}
+
+	return cfg, nil
+}
+
+func (c AppConfig) PostgresDSN() string {
+	return fmt.Sprintf(
+		"host=%s port=%d user=%s password=%s dbname=%s sslmode=disable search_path=%s",
+		c.DBHost,
+		c.DBPort,
+		c.DBUser,
+		c.DBPassword,
+		c.DBName,
+		c.DBSchema,
+	)
+}
+
+func stringWithDefault(key, def string) string {
+	if val := os.Getenv(key); val != "" {
+		return val
+	}
+	return def
+}
+
+func intWithDefault(key string, def int) int {
+	raw := os.Getenv(key)
+	if raw == "" {
+		return def
+	}
+
+	n, err := strconv.Atoi(raw)
+	if err != nil {
+		return def
+	}
+
+	return n
+}
+
+func boolWithDefault(key string, def bool) bool {
+	raw := os.Getenv(key)
+	if raw == "" {
+		return def
+	}
+
+	ok, err := strconv.ParseBool(raw)
+	if err != nil {
+		return def
+	}
+
+	return ok
+}
