@@ -206,7 +206,7 @@ curl -X POST http://localhost:8080/v1/translate \
 
 Requires the full local stack: Postgres, Redis, seeds, mock backends (`:8090`), and gateway (`:8080`).
 
-With `USE_STUB_EXTERNAL=false`, auth context is loaded from the mock profile API (`GET /v1/user/profile/:profile_id`), which returns **tier `pro`** (capacity **200**, refill **3/sec**). Bucket key format: `ratelimit:<profile_id>:<tier>` (e.g. `ratelimit:profile001:pro`).
+With `USE_STUB_EXTERNAL=false`, auth context is loaded from the mock profile API (`GET /v1/user/profile/:profile_id`), which returns **tier `free`** (capacity **20**, refill **0.33/sec**). Bucket key format: `ratelimit:<profile_id>:<tier>` (e.g. `ratelimit:profile001:free`).
 
 Seeded keys:
 
@@ -221,7 +221,7 @@ Seeded keys:
 curl -sS http://localhost:8090/v1/user/profile/profile001
 ```
 
-Expected JSON includes `"tier": "pro"` and `"status": "active"`.
+Expected JSON includes `"tier": "free"` and `"status": "active"`.
 
 ### 2) Single proxied request (should pass)
 
@@ -234,10 +234,10 @@ curl -sS -X POST http://localhost:8080/v1/translate \
 
 ### 3) Burst until rate limited (429)
 
-Pro tier allows **200** requests in a burst; send more than that quickly:
+Free tier allows **20** requests in a burst; send more than that quickly:
 
 ```bash
-for i in $(seq 1 220); do
+for i in $(seq 1 25); do
   code=$(curl -s -o /dev/null -w "%{http_code}" \
     -X POST http://localhost:8080/v1/translate \
     -H "Authorization: Bearer sk_live_demo_key_1" \
@@ -281,15 +281,23 @@ curl -sS -X POST http://localhost:8080/v1/translate \
   -d '{"text":"hello"}'
 ```
 
-Uses `profile002` → `ratelimit:profile002:pro`, independent of `profile001`.
+Uses `profile002` → `ratelimit:profile002:free`, independent of `profile001`.
 
-**Note:** With `USE_STUB_EXTERNAL=true`, auth context is stubbed but still returns tier `pro`; rate limiting still uses Redis the same way. To test **free** tier limits (burst **20**), the profile API (or stub) must return `"tier": "free"` for that profile.
+**Note:** With `USE_STUB_EXTERNAL=true`, the auth stub returns tier `pro` (not `free`); rate limiting still uses Redis. Use `USE_STUB_EXTERNAL=false` and mock backends to align rate limit + tier access tests on **free**.
 
 ## Tier Access Validation
 
-Tier access runs after rate limiting. With the default `pro` tier from mock profile API, `POST /v1/translate` is allowed, while enterprise-only endpoints are denied.
+Tier access runs after rate limiting. Confirm profile tier from mock:
 
-Allowed for `pro`:
+```bash
+curl -sS http://localhost:8090/v1/user/profile/profile001
+```
+
+With `USE_STUB_EXTERNAL=false`, mock profile API returns `"tier": "free"`. Seeded **free** permissions allow `POST /v1/translate` and `POST /v1/transliterate` only.
+
+Use `sk_live_demo_key_1` (`profile001`) unless noted otherwise.
+
+### Free tier — allowed (pass)
 
 ```bash
 curl -sS -X POST http://localhost:8080/v1/translate \
@@ -299,17 +307,21 @@ curl -sS -X POST http://localhost:8080/v1/translate \
   -w "\nhttp_code=%{http_code}\n"
 ```
 
-Denied for `pro` (enterprise-only endpoint):
+Expect `200` after auth, rate limit, and tier access (then upstream mock).
+
+### Free tier — denied (403)
+
+Pro-only endpoint; not in free tier policy:
 
 ```bash
-curl -sS -X POST http://localhost:8080/v1/agents/create \
+curl -sS -X POST http://localhost:8080/v1/speech-to-text \
   -H "Authorization: Bearer sk_live_demo_key_1" \
   -H "Content-Type: application/json" \
   -d '{}' \
   -w "\nhttp_code=%{http_code}\n"
 ```
 
-Expected deny response:
+Expect `403` with:
 
 ```json
 {
@@ -317,3 +329,7 @@ Expected deny response:
   "message": "Current subscription tier does not allow access to this endpoint."
 }
 ```
+
+### Other tiers (optional)
+
+With mock returning `"tier": "pro"`, `POST /v1/translate` is allowed; `POST /v1/agents/create` is denied (enterprise-only). With `USE_STUB_EXTERNAL=true`, the auth stub returns tier `pro` (not `free`) — use HTTP profile client or change the stub to test free tier behavior.
