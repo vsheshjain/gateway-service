@@ -1,7 +1,7 @@
-package domain
+package gateway
 
-// GatewayRequest is the controller -> usecase input contract.
-type GatewayRequest struct {
+// Request is the controller -> usecase input contract.
+type Request struct {
 	Method  string
 	Path    string
 	Headers map[string]string
@@ -9,8 +9,8 @@ type GatewayRequest struct {
 	Body    []byte
 }
 
-// GatewayResponse is the usecase -> controller output contract.
-type GatewayResponse struct {
+// Response is the usecase -> controller output contract.
+type Response struct {
 	StatusCode int
 	Headers    map[string]string
 	Body       []byte

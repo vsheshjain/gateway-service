@@ -45,7 +45,7 @@ func requestIDMiddleware(c *fiber.Ctx) error {
 }
 
 func (s *FiberServer) healthHandler(c *fiber.Ctx) error {
-	status := s.usecase.RouteCacheStatus()
+	status := s.uc.Gateway.RouteCacheStatus()
 
 	return c.JSON(fiber.Map{
 		"service":          "gateway-service",

@@ -9,7 +9,7 @@ services:
       - "${MOCK_BACKENDS_PORT:-8090}:8090"
 
   psql_bp:
-    image: postgres:latest
+    image: postgres:16
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${BLUEPRINT_DB_DATABASE}

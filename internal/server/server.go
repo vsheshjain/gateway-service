@@ -1,26 +1,27 @@
 package server
 
 import (
+	"github.com/gofiber/fiber/v2"
+
 	"gateway-service/internal/controller"
 	"gateway-service/internal/usecase"
-	"github.com/gofiber/fiber/v2"
 )
 
 type FiberServer struct {
 	*fiber.App
 
+	uc         *usecase.Usecase
 	controller *controller.GatewayController
-	usecase    usecase.GatewayUsecase
 }
 
-func New(gatewayUsecase usecase.GatewayUsecase) *FiberServer {
+func New(uc *usecase.Usecase) *FiberServer {
 	server := &FiberServer{
 		App: fiber.New(fiber.Config{
 			ServerHeader: "gateway-service",
 			AppName:      "gateway-service",
 		}),
-		usecase:    gatewayUsecase,
-		controller: controller.NewGatewayController(gatewayUsecase),
+		uc:         uc,
+		controller: controller.NewGatewayController(uc),
 	}
 
 	return server

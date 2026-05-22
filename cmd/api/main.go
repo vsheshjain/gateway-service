@@ -3,33 +3,32 @@ package main
 import (
 	"context"
 	"fmt"
-	"gateway-service/external"
-	"gateway-service/internal/config"
-	"gateway-service/internal/database"
-	"gateway-service/internal/repository"
-	"gateway-service/internal/server"
-	"gateway-service/internal/usecase"
 	"log"
 	"os/signal"
 	"syscall"
 	"time"
 
+	"gateway-service/external"
+	"gateway-service/internal/config"
+	"gateway-service/internal/database"
+	"gateway-service/internal/repository"
+	"gateway-service/internal/repository/routes"
+	"gateway-service/internal/server"
+	"gateway-service/internal/usecase"
+	"gateway-service/internal/usecase/gateway"
+
 	_ "github.com/joho/godotenv/autoload"
 )
 
 func gracefulShutdown(fiberServer *server.FiberServer, done chan bool) {
-	// Create context that listens for the interrupt signal from the OS.
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	// Listen for the interrupt signal.
 	<-ctx.Done()
 
 	log.Println("shutting down gracefully, press Ctrl+C again to force")
-	stop() // Allow Ctrl+C to force shutdown
+	stop()
 
-	// The context is used to inform the server it has 5 seconds to finish
-	// the request it is currently handling
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := fiberServer.ShutdownWithContext(ctx); err != nil {
@@ -37,8 +36,6 @@ func gracefulShutdown(fiberServer *server.FiberServer, done chan bool) {
 	}
 
 	log.Println("Server exiting")
-
-	// Notify the main goroutine that the shutdown is complete
 	done <- true
 }
 
@@ -48,46 +45,40 @@ func main() {
 		log.Fatalf("config load failed: %v", err)
 	}
 
-	gormDB, err := database.InitGormWithAutoMigrate(cfg.PostgresDSN(), &repository.EndpointRouteModel{})
+	gormDB, err := database.InitGormWithAutoMigrate(cfg.PostgresDSN(), &routes.Model{})
 	if err != nil {
 		log.Fatalf("database init failed: %v", err)
 	}
 
-	routeRepo, err := repository.NewGormRouteRepository(gormDB)
+	repo, err := repository.New(gormDB)
 	if err != nil {
 		log.Fatalf("repository init failed: %v", err)
 	}
 
-	var upstreamClient usecase.UpstreamClient
+	var upstreamClient gateway.UpstreamClient
 	if cfg.UseStubExternal {
 		upstreamClient = external.NewStubUpstreamClient()
 	} else {
 		upstreamClient = external.NewHTTPUpstreamClient(cfg.UpstreamTimeout)
 	}
 
-	gatewayUsecase := usecase.NewGatewayService(routeRepo, upstreamClient)
-	if err := gatewayUsecase.LoadRoutes(context.Background()); err != nil {
+	uc := usecase.New(repo, upstreamClient)
+	if err := uc.Gateway.LoadRoutes(context.Background()); err != nil {
 		log.Fatalf("route cache bootstrap failed: %v", err)
 	}
 
-	server := server.New(gatewayUsecase)
+	fiberServer := server.New(uc)
+	fiberServer.RegisterFiberRoutes()
 
-	server.RegisterFiberRoutes()
-
-	// Create a done channel to signal when the shutdown is complete
 	done := make(chan bool, 1)
 
 	go func() {
-		err := server.Listen(fmt.Sprintf(":%d", cfg.Port))
-		if err != nil {
+		if err := fiberServer.Listen(fmt.Sprintf(":%d", cfg.Port)); err != nil {
 			panic(fmt.Sprintf("http server error: %s", err))
 		}
 	}()
 
-	// Run graceful shutdown in a separate goroutine
-	go gracefulShutdown(server, done)
-
-	// Wait for the graceful shutdown to complete
+	go gracefulShutdown(fiberServer, done)
 	<-done
 	log.Println("Graceful shutdown complete.")
 }

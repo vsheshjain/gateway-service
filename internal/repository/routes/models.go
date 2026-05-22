@@ -1,13 +1,13 @@
-package repository
+package routes
 
 import (
 	"time"
 
-	"gateway-service/internal/domain"
+	routedom "gateway-service/internal/domain/routes"
 )
 
-// EndpointRouteModel mirrors endpoint_routes table shape.
-type EndpointRouteModel struct {
+// Model mirrors the endpoint_routes table.
+type Model struct {
 	ID              string    `gorm:"type:uuid;default:gen_random_uuid();primaryKey"`
 	Method          string    `gorm:"type:varchar(10);not null;index:idx_method_public_route,unique"`
 	PublicRoute     string    `gorm:"type:varchar(255);not null;index:idx_method_public_route,unique"`
@@ -18,16 +18,16 @@ type EndpointRouteModel struct {
 	UpdatedAt       time.Time `gorm:"not null;default:now()"`
 }
 
-func (m EndpointRouteModel) ToDomain() domain.EndpointRoute {
-	return domain.EndpointRoute{
+func (Model) TableName() string {
+	return "endpoint_routes"
+}
+
+func (m Model) ToDomain() routedom.EndpointRoute {
+	return routedom.EndpointRoute{
 		Method:          m.Method,
 		PublicRoute:     m.PublicRoute,
 		UpstreamService: m.UpstreamService,
 		UpstreamBaseURL: m.UpstreamBaseURL,
 		UpstreamRoute:   m.UpstreamRoute,
 	}
-}
-
-func (EndpointRouteModel) TableName() string {
-	return "endpoint_routes"
 }

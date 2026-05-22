@@ -7,6 +7,7 @@ import (
 	"gateway-service/internal/config"
 	"gateway-service/internal/database"
 	"gateway-service/internal/repository"
+	"gateway-service/internal/repository/routes"
 
 	_ "github.com/joho/godotenv/autoload"
 )
@@ -17,21 +18,21 @@ func main() {
 		log.Fatalf("config load failed: %v", err)
 	}
 
-	gormDB, err := database.InitGormWithAutoMigrate(cfg.PostgresDSN(), &repository.EndpointRouteModel{})
+	gormDB, err := database.InitGormWithAutoMigrate(cfg.PostgresDSN(), &routes.Model{})
 	if err != nil {
 		log.Fatalf("database init failed: %v", err)
 	}
 
-	routeRepo, err := repository.NewGormRouteRepository(gormDB)
+	repo, err := repository.New(gormDB)
 	if err != nil {
 		log.Fatalf("repository init failed: %v", err)
 	}
 
 	ctx := context.Background()
-	defaultRoutes := repository.BuildDefaultEndpointRoutes(cfg.ServiceBaseURLs)
-	if err := routeRepo.SeedEndpointRoutes(ctx, defaultRoutes); err != nil {
+	seedRoutes := routes.DefaultSeed(cfg.ServiceBaseURLs)
+	if err := repo.Routes.Seed(ctx, seedRoutes); err != nil {
 		log.Fatalf("seed routes failed: %v", err)
 	}
 
-	log.Printf("seed completed successfully: %d routes", len(defaultRoutes))
+	log.Printf("seed completed successfully: %d routes", len(seedRoutes))
 }

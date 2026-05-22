@@ -16,34 +16,62 @@ Route mappings now use PostgreSQL as the source of truth and are loaded into mem
 
 ## Folder Structure (First-Time Reader Guide)
 
+Each layer uses a small index file for interfaces and one folder per table/feature.
+
 ```text
 cmd/
-  api/                -> main gateway bootstrap and dependency wiring
-  mock-backends/      -> lightweight mock upstream server for assignment endpoints
+  api/                  -> gateway bootstrap and dependency wiring
+  seed-routes/          -> DB seed script for endpoint_routes
+  mock-backends/        -> mock upstream server
 
-external/             -> outbound service adapters/stubs used by usecases
+external/               -> outbound adapters (HTTP/stub)
 
 internal/
-  controller/         -> Fiber HTTP handlers, request parsing, response mapping
-  usecase/            -> business logic (normalize route, resolve mapping, invoke external)
-  repository/         -> persistence-facing models and route repository implementations
-  domain/             -> core DTOs/contracts/errors shared across layers
-  server/             -> Fiber app setup, middleware registration, top-level routing
-  config/             -> env-driven application configuration loader
-  database/           -> existing DB utility package (not on phase-1 hot path)
+  controller/           -> HTTP handlers
+  server/               -> Fiber app + middleware + route registration
+
+  domain/
+    errors.go           -> shared domain errors
+    routes/models.go    -> route DTOs (EndpointRoute, CacheStatus)
+    gateway/models.go   -> gateway request/response DTOs
+
+  repository/
+    repository.go       -> parent Repository struct + interfaces + New()
+    routes/
+      repository.go     -> interface + GORM implementation
+      models.go         -> GORM model + ToDomain conversion
+      seed.go           -> default seed rows
+
+  usecase/
+    usecase.go          -> parent Usecase struct + interfaces + New()
+    gateway/
+      usecase.go        -> gateway.Usecase + UpstreamClient interfaces
+      service.go        -> business logic implementation
+      helper.go         -> route normalization/matching helpers
+
+  config/               -> env config loader
+  database/             -> DB init + automigrate helper
 ```
 
 ## Layer Responsibilities
 
 - `controller` only handles HTTP concerns.
-- `usecase` owns business flow and route cache lifecycle.
-- `repository` owns route persistence shape and loading.
+- `usecase/gateway` owns business flow and route cache lifecycle.
+- `repository/routes` owns route persistence and DB access.
 - `external` owns all outbound network calls to upstream services.
-- `domain` keeps shared request-response and route contracts.
+- `domain/*` keeps DTOs per feature area; `domain/errors.go` keeps shared errors.
 
-Dependency direction is intentionally one-way:
+Dependency direction:
 
 `server -> controller -> usecase -> (repository + external)`, with `domain` shared.
+
+When adding a new table later:
+1. Add interface alias + field on parent `Repository` struct in `repository/repository.go`.
+2. Wire sub-repo in `repository.New()`.
+3. Create `repository/<table>/` with `repository.go`, `models.go`.
+4. Mirror in `domain/<table>/` and `usecase/<feature>/`, then wire in parent `usecase.New()`.
+
+Pass `*repository.Repository` / `*usecase.Usecase` across layers for cross-feature access.
 
 ## Request Lifecycle (Current Phase)
 
@@ -57,36 +85,41 @@ No route mapping means `404`, invalid method on known route means `405`, upstrea
 
 ## Run Locally
 
-### 1) Start mock backends
+Gateway reads route mappings from Postgres at startup, so start the database first.
+
+### 1) Start Postgres
 
 ```bash
-make run-mocks
+make docker-db
 ```
 
-This serves all assignment endpoints on `http://localhost:8090`.
+This starts only the `psql_bp` container on port `5432` (from `.env`).
 
-### 2) Run gateway service
-
-```bash
-make run
-```
-
-Gateway defaults to `http://localhost:8080`.
-
-### Seed route mappings in DB
-
-Run this once after DB is up (or anytime route defaults need to be upserted):
+### 2) Seed route mappings
 
 ```bash
 make seed-routes
 ```
 
-The seed command:
-- runs GORM auto-migration for `endpoint_routes`
-- upserts assignment route mappings into DB
-- keeps DB as the single source of truth
+Run once after DB is up (or again when defaults change). This auto-migrates `endpoint_routes` and upserts assignment routes.
 
-When gateway starts, it reads latest mappings from DB and builds the in-memory cache.
+### 3) Start mock backends (separate terminal)
+
+```bash
+make run-mocks
+```
+
+Serves assignment endpoints on `http://localhost:8090`.
+
+### 4) Start gateway service
+
+```bash
+make run
+```
+
+Gateway listens on `http://localhost:8080`.
+
+When gateway starts, it loads the latest routes from DB into the in-memory cache.
 
 ## Environment Variables
 
@@ -126,7 +159,8 @@ curl http://localhost:8080/health
 - `make run` -> run gateway
 - `make run-mocks` -> run mock backends
 - `make seed-routes` -> auto-migrate and upsert route mappings
-- `make docker-run` -> start docker compose services
+- `make docker-db` -> start Postgres only (detached)
+- `make docker-run` -> start all docker compose services
 - `make docker-down` -> stop docker compose services
 - `make watch` -> live reload mode with `air`
 - `make test` -> run tests

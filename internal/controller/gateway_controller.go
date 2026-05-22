@@ -10,17 +10,16 @@ import (
 	"github.com/gofiber/fiber/v2"
 
 	"gateway-service/internal/domain"
+	domaingw "gateway-service/internal/domain/gateway"
 	"gateway-service/internal/usecase"
 )
 
 type GatewayController struct {
-	gatewayUsecase usecase.GatewayUsecase
+	uc *usecase.Usecase
 }
 
-func NewGatewayController(gatewayUsecase usecase.GatewayUsecase) *GatewayController {
-	return &GatewayController{
-		gatewayUsecase: gatewayUsecase,
-	}
+func NewGatewayController(uc *usecase.Usecase) *GatewayController {
+	return &GatewayController{uc: uc}
 }
 
 func (g *GatewayController) RegisterRoutes(v1 fiber.Router) {
@@ -36,7 +35,7 @@ func (g *GatewayController) RegisterRoutes(v1 fiber.Router) {
 
 func (g *GatewayController) ProxyHandler(c *fiber.Ctx) error {
 	start := time.Now()
-	req := domain.GatewayRequest{
+	req := domaingw.Request{
 		Method:  c.Method(),
 		Path:    c.Path(),
 		Headers: flattenHeaderValues(c.GetReqHeaders()),
@@ -44,7 +43,7 @@ func (g *GatewayController) ProxyHandler(c *fiber.Ctx) error {
 		Body:    append([]byte(nil), c.Body()...),
 	}
 
-	resp, err := g.gatewayUsecase.HandleProxy(c.UserContext(), req)
+	resp, err := g.uc.Gateway.HandleProxy(c.UserContext(), req)
 	if err != nil {
 		return g.writeError(c, err)
 	}

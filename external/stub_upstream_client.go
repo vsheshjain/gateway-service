@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"gateway-service/internal/domain"
+	domaingw "gateway-service/internal/domain/gateway"
 )
 
 type StubUpstreamClient struct{}
@@ -14,7 +14,7 @@ func NewStubUpstreamClient() *StubUpstreamClient {
 	return &StubUpstreamClient{}
 }
 
-func (s *StubUpstreamClient) Forward(_ context.Context, req domain.UpstreamRequest) (domain.UpstreamResponse, error) {
+func (s *StubUpstreamClient) Forward(_ context.Context, req domaingw.UpstreamRequest) (domaingw.UpstreamResponse, error) {
 	payload := map[string]any{
 		"mode":   "stub",
 		"method": req.Method,
@@ -23,7 +23,7 @@ func (s *StubUpstreamClient) Forward(_ context.Context, req domain.UpstreamReque
 
 	body, _ := json.Marshal(payload)
 
-	return domain.UpstreamResponse{
+	return domaingw.UpstreamResponse{
 		StatusCode: http.StatusOK,
 		Headers: map[string]string{
 			"Content-Type": "application/json",

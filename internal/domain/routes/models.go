@@ -1,4 +1,4 @@
-package domain
+package routes
 
 import "time"
 
@@ -11,8 +11,8 @@ type EndpointRoute struct {
 	UpstreamRoute   string
 }
 
-// RouteCacheStatus provides visibility into the route cache lifecycle.
-type RouteCacheStatus struct {
+// CacheStatus provides visibility into the route cache lifecycle.
+type CacheStatus struct {
 	Loaded      bool
 	RouteCount  int
 	LastRefresh time.Time

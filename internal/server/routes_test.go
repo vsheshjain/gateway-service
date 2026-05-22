@@ -2,40 +2,44 @@ package server
 
 import (
 	"context"
-	"gateway-service/internal/domain"
 	"io"
 	"net/http"
 	"testing"
+
+	domaingw "gateway-service/internal/domain/gateway"
+	routedom "gateway-service/internal/domain/routes"
+	"gateway-service/internal/usecase"
 )
 
 type fakeGatewayUsecase struct{}
 
 func (f *fakeGatewayUsecase) LoadRoutes(_ context.Context) error { return nil }
-func (f *fakeGatewayUsecase) HandleProxy(_ context.Context, _ domain.GatewayRequest) (domain.GatewayResponse, error) {
-	return domain.GatewayResponse{}, nil
+func (f *fakeGatewayUsecase) HandleProxy(_ context.Context, _ domaingw.Request) (domaingw.Response, error) {
+	return domaingw.Response{}, nil
 }
-func (f *fakeGatewayUsecase) RouteCacheStatus() domain.RouteCacheStatus {
-	return domain.RouteCacheStatus{Loaded: true}
+func (f *fakeGatewayUsecase) RouteCacheStatus() routedom.CacheStatus {
+	return routedom.CacheStatus{Loaded: true}
 }
 
 func TestHandler(t *testing.T) {
-	s := New(&fakeGatewayUsecase{})
+	uc := &usecase.Usecase{Gateway: &fakeGatewayUsecase{}}
+	s := New(uc)
 	s.RegisterFiberRoutes()
 
-	// Create a test HTTP request
 	req, err := http.NewRequest("GET", "/", nil)
 	if err != nil {
 		t.Fatalf("error creating request. Err: %v", err)
 	}
-	// Perform the request
+
 	resp, err := s.App.Test(req)
 	if err != nil {
 		t.Fatalf("error making request to server. Err: %v", err)
 	}
-	// Your test assertions...
+
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("expected status OK; got %v", resp.Status)
 	}
+
 	expected := "{\"service\":\"gateway-service\",\"status\":\"up\"}"
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {

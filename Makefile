@@ -26,7 +26,16 @@ run-mocks:
 
 seed-routes:
 	@go run cmd/seed-routes/main.go
-# Create DB container
+# Start only Postgres (required before make run / make seed-routes)
+docker-db:
+	@if docker compose up psql_bp -d 2>/dev/null; then \
+		: ; \
+	else \
+		echo "Falling back to Docker Compose V1"; \
+		docker-compose up psql_bp -d; \
+	fi
+
+# Create all compose services (Postgres + mock backends in Docker)
 docker-run:
 	@if docker compose up --build 2>/dev/null; then \
 		: ; \
@@ -77,4 +86,4 @@ watch:
             fi; \
         fi
 
-.PHONY: all build build-mocks build-seeder run run-mocks seed-routes test clean watch docker-run docker-down itest
+.PHONY: all build build-mocks build-seeder run run-mocks seed-routes test clean watch docker-db docker-run docker-down itest

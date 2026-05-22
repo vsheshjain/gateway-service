@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"time"
 
-	"gateway-service/internal/domain"
+	domaingw "gateway-service/internal/domain/gateway"
 )
 
 type HTTPUpstreamClient struct {
@@ -22,10 +22,10 @@ func NewHTTPUpstreamClient(timeout time.Duration) *HTTPUpstreamClient {
 	}
 }
 
-func (h *HTTPUpstreamClient) Forward(ctx context.Context, req domain.UpstreamRequest) (domain.UpstreamResponse, error) {
+func (h *HTTPUpstreamClient) Forward(ctx context.Context, req domaingw.UpstreamRequest) (domaingw.UpstreamResponse, error) {
 	httpReq, err := http.NewRequestWithContext(ctx, req.Method, req.URL, bytes.NewReader(req.Body))
 	if err != nil {
-		return domain.UpstreamResponse{}, err
+		return domaingw.UpstreamResponse{}, err
 	}
 
 	for key, value := range req.Headers {
@@ -37,13 +37,13 @@ func (h *HTTPUpstreamClient) Forward(ctx context.Context, req domain.UpstreamReq
 
 	resp, err := h.client.Do(httpReq)
 	if err != nil {
-		return domain.UpstreamResponse{}, err
+		return domaingw.UpstreamResponse{}, err
 	}
 	defer resp.Body.Close()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return domain.UpstreamResponse{}, err
+		return domaingw.UpstreamResponse{}, err
 	}
 
 	headers := make(map[string]string, len(resp.Header))
@@ -54,7 +54,7 @@ func (h *HTTPUpstreamClient) Forward(ctx context.Context, req domain.UpstreamReq
 		headers[key] = values[0]
 	}
 
-	return domain.UpstreamResponse{
+	return domaingw.UpstreamResponse{
 		StatusCode: resp.StatusCode,
 		Headers:    headers,
 		Body:       body,
