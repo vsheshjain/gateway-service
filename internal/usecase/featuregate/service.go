@@ -6,8 +6,6 @@ import (
 	"log"
 	"sort"
 	"strings"
-	"sync"
-	"time"
 
 	authdom "gateway-service/internal/domain/auth"
 	fgdom "gateway-service/internal/domain/featuregate"
@@ -26,75 +24,15 @@ type routeGate struct {
 	denyMode  denyMode
 }
 
-type configCache struct {
-	byKey    map[string]fgdom.ConfigVariable
-	loadedAt time.Time
-}
-
 type Service struct {
 	repo *repository.Repository
-
-	mu    sync.RWMutex
-	cache configCache
 }
 
 func New(repo *repository.Repository) *Service {
-	return &Service{
-		repo: repo,
-		cache: configCache{
-			byKey: map[string]fgdom.ConfigVariable{},
-		},
-	}
-}
-
-func (s *Service) LoadConfigs(ctx context.Context) error {
-	vars, err := s.repo.FeatureGate.ListConfigSnapshot(ctx)
-	if err != nil {
-		return fmt.Errorf("load feature gate configs: %w", err)
-	}
-
-	built := configCache{
-		byKey:    make(map[string]fgdom.ConfigVariable, len(vars)),
-		loadedAt: time.Now().UTC(),
-	}
-
-	for _, cv := range vars {
-		cv.Rules = sortRules(cv.Rules)
-		built.byKey[cv.Key] = cv
-	}
-
-	s.mu.Lock()
-	s.cache = built
-	s.mu.Unlock()
-
-	return nil
-}
-
-func (s *Service) StartConfigRefresh(ctx context.Context, interval time.Duration) {
-	if interval <= 0 {
-		return
-	}
-
-	ticker := time.NewTicker(interval)
-	go func() {
-		defer ticker.Stop()
-
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				if err := s.LoadConfigs(ctx); err != nil {
-					log.Printf("feature gate cache refresh failed: %v", err)
-				}
-			}
-		}
-	}()
+	return &Service{repo: repo}
 }
 
 func (s *Service) CheckRequest(ctx context.Context, authCtx authdom.AuthContext, method, path string) (fgdom.CheckResult, error) {
-	_ = ctx
-
 	profileID := strings.TrimSpace(authCtx.ProfileID)
 	tier := strings.ToLower(strings.TrimSpace(authCtx.Tier))
 	if profileID == "" || tier == "" {
@@ -114,11 +52,12 @@ func (s *Service) CheckRequest(ctx context.Context, authCtx authdom.AuthContext,
 		}, nil
 	}
 
-	s.mu.RLock()
-	cache := s.cache
-	s.mu.RUnlock()
+	vars, err := s.repo.FeatureGate.ListConfigSnapshot(ctx)
+	if err != nil {
+		return fgdom.CheckResult{}, fmt.Errorf("load feature gate configs: %w", err)
+	}
 
-	cv, ok := cache.byKey[gate.configKey]
+	cv, ok := findConfig(vars, gate.configKey)
 	if !ok {
 		return fgdom.CheckResult{
 			ProfileID: profileID,
@@ -151,6 +90,17 @@ func (s *Service) CheckRequest(ctx context.Context, authCtx authdom.AuthContext,
 	}
 
 	return result, nil
+}
+
+func findConfig(vars []fgdom.ConfigVariable, key string) (fgdom.ConfigVariable, bool) {
+	for _, cv := range vars {
+		if cv.Key != key {
+			continue
+		}
+		cv.Rules = sortRules(cv.Rules)
+		return cv, true
+	}
+	return fgdom.ConfigVariable{}, false
 }
 
 func evaluateConfig(cv fgdom.ConfigVariable, authCtx authdom.AuthContext) int {

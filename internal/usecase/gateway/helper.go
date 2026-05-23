@@ -4,7 +4,64 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+
+	routedom "gateway-service/internal/domain/routes"
+	routesrepo "gateway-service/internal/repository/routes"
 )
+
+type routeMatcher struct {
+	template string
+	segments []string
+}
+
+type routeIndex struct {
+	routesByKey       map[string]routedom.EndpointRoute
+	methodsByPath     map[string]map[string]struct{}
+	staticPaths       map[string]struct{}
+	dynamicPathRoutes []routeMatcher
+}
+
+func buildRouteIndex(rows []routesrepo.Model) routeIndex {
+	built := routeIndex{
+		routesByKey:       make(map[string]routedom.EndpointRoute, len(rows)),
+		methodsByPath:     make(map[string]map[string]struct{}, len(rows)),
+		staticPaths:       make(map[string]struct{}, len(rows)),
+		dynamicPathRoutes: make([]routeMatcher, 0, len(rows)),
+	}
+
+	seenDynamic := map[string]struct{}{}
+
+	for _, row := range rows {
+		route := row.ToDomain()
+		normPath := normalizeTemplatePath(route.PublicRoute)
+		method := strings.ToUpper(strings.TrimSpace(route.Method))
+		key := routeCacheKey(method, normPath)
+
+		route.Method = method
+		route.PublicRoute = normPath
+		built.routesByKey[key] = route
+
+		if _, ok := built.methodsByPath[normPath]; !ok {
+			built.methodsByPath[normPath] = map[string]struct{}{}
+		}
+		built.methodsByPath[normPath][method] = struct{}{}
+
+		if isDynamicPath(normPath) {
+			if _, exists := seenDynamic[normPath]; !exists {
+				seenDynamic[normPath] = struct{}{}
+				built.dynamicPathRoutes = append(built.dynamicPathRoutes, routeMatcher{
+					template: normPath,
+					segments: splitPath(normPath),
+				})
+			}
+			continue
+		}
+
+		built.staticPaths[normPath] = struct{}{}
+	}
+
+	return built
+}
 
 func routeCacheKey(method, path string) string {
 	return fmt.Sprintf("%s:%s", method, path)

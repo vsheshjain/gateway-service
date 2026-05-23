@@ -32,10 +32,6 @@ func TestCheckRequestAllowedForStaticRoute(t *testing.T) {
 		},
 	})
 
-	if err := svc.LoadPolicies(context.Background()); err != nil {
-		t.Fatalf("load policies: %v", err)
-	}
-
 	result, err := svc.CheckRequest(context.Background(), authdom.AuthContext{
 		ProfileID: "profile001",
 		Tier:      "pro",
@@ -57,10 +53,6 @@ func TestCheckRequestDenied(t *testing.T) {
 		},
 	})
 
-	if err := svc.LoadPolicies(context.Background()); err != nil {
-		t.Fatalf("load policies: %v", err)
-	}
-
 	_, err := svc.CheckRequest(context.Background(), authdom.AuthContext{
 		ProfileID: "profile001",
 		Tier:      "free",
@@ -78,10 +70,6 @@ func TestCheckRequestNormalizesDynamicPath(t *testing.T) {
 			},
 		},
 	})
-
-	if err := svc.LoadPolicies(context.Background()); err != nil {
-		t.Fatalf("load policies: %v", err)
-	}
 
 	result, err := svc.CheckRequest(context.Background(), authdom.AuthContext{
 		ProfileID: "profile001",
@@ -106,10 +94,6 @@ func TestCheckRequestMissingTierPolicy(t *testing.T) {
 			},
 		},
 	})
-
-	if err := svc.LoadPolicies(context.Background()); err != nil {
-		t.Fatalf("load policies: %v", err)
-	}
 
 	_, err := svc.CheckRequest(context.Background(), authdom.AuthContext{
 		ProfileID: "profile001",

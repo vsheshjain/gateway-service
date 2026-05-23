@@ -22,15 +22,17 @@ func NewGatewayController(uc *usecase.Usecase) *GatewayController {
 	return &GatewayController{uc: uc}
 }
 
-func (g *GatewayController) RegisterRoutes(v1 fiber.Router) {
-	v1.Post("/translate", g.ProxyHandler)
-	v1.Post("/transliterate", g.ProxyHandler)
-	v1.Post("/speech-to-text", g.ProxyHandler)
-	v1.Post("/text-to-speech", g.ProxyHandler)
-	v1.Post("/translate/batch", g.ProxyHandler)
-	v1.Post("/speech-to-text-translate", g.ProxyHandler)
-	v1.Post("/agents/create", g.ProxyHandler)
-	v1.Get("/agents/:id/analytics", g.ProxyHandler)
+func (g *GatewayController) RegisterRoutes(v1 fiber.Router, middleware ...fiber.Handler) {
+	handlers := append(append([]fiber.Handler{}, middleware...), g.ProxyHandler)
+
+	v1.Post("/translate", handlers...)
+	v1.Post("/transliterate", handlers...)
+	v1.Post("/speech-to-text", handlers...)
+	v1.Post("/text-to-speech", handlers...)
+	v1.Post("/translate/batch", handlers...)
+	v1.Post("/speech-to-text-translate", handlers...)
+	v1.Post("/agents/create", handlers...)
+	v1.Get("/agents/:id/analytics", handlers...)
 }
 
 func (g *GatewayController) ProxyHandler(c *fiber.Ctx) error {

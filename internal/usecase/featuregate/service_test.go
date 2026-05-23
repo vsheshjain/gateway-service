@@ -30,10 +30,6 @@ func TestCheckRequestAllowedWhenNoRouteBinding(t *testing.T) {
 		},
 	})
 
-	if err := svc.LoadConfigs(context.Background()); err != nil {
-		t.Fatalf("load configs: %v", err)
-	}
-
 	result, err := svc.CheckRequest(context.Background(), authdom.AuthContext{
 		ProfileID: "profile001",
 		Tier:      "free",
@@ -67,10 +63,6 @@ func TestCheckRequestDeniedForUnder18OnAgentsCreate(t *testing.T) {
 			},
 		},
 	})
-
-	if err := svc.LoadConfigs(context.Background()); err != nil {
-		t.Fatalf("load configs: %v", err)
-	}
 
 	_, err := svc.CheckRequest(context.Background(), authdom.AuthContext{
 		ProfileID: "profile002",
@@ -110,10 +102,6 @@ func TestCheckRequestVIPOverrideAllowsAgentsCreate(t *testing.T) {
 		},
 	})
 
-	if err := svc.LoadConfigs(context.Background()); err != nil {
-		t.Fatalf("load configs: %v", err)
-	}
-
 	result, err := svc.CheckRequest(context.Background(), authdom.AuthContext{
 		ProfileID: "profile001",
 		Tier:      "free",
@@ -147,10 +135,6 @@ func TestCheckRequestSpeechDisabledCohort(t *testing.T) {
 			},
 		},
 	})
-
-	if err := svc.LoadConfigs(context.Background()); err != nil {
-		t.Fatalf("load configs: %v", err)
-	}
 
 	_, err := svc.CheckRequest(context.Background(), authdom.AuthContext{
 		ProfileID: "profile002",

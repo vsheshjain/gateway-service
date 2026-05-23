@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"github.com/gofiber/fiber/v2"
 
@@ -20,12 +19,6 @@ type fakeRateLimitUsecase struct {
 	result rldom.CheckResult
 	err    error
 }
-
-func (f *fakeRateLimitUsecase) LoadTierConfigs(_ context.Context) error {
-	return nil
-}
-
-func (f *fakeRateLimitUsecase) StartTierConfigRefresh(_ context.Context, _ time.Duration) {}
 
 func (f *fakeRateLimitUsecase) CheckRequest(_ context.Context, _ authdom.AuthContext) (rldom.CheckResult, error) {
 	return f.result, f.err

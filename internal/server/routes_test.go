@@ -8,18 +8,13 @@ import (
 	"testing"
 
 	domaingw "gateway-service/internal/domain/gateway"
-	routedom "gateway-service/internal/domain/routes"
 	"gateway-service/internal/usecase"
 )
 
 type fakeGatewayUsecase struct{}
 
-func (f *fakeGatewayUsecase) LoadRoutes(_ context.Context) error { return nil }
 func (f *fakeGatewayUsecase) HandleProxy(_ context.Context, _ domaingw.Request) (domaingw.Response, error) {
 	return domaingw.Response{}, nil
-}
-func (f *fakeGatewayUsecase) RouteCacheStatus() routedom.CacheStatus {
-	return routedom.CacheStatus{Loaded: true}
 }
 
 func TestHandler(t *testing.T) {

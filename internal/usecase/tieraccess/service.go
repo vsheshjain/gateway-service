@@ -4,14 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"strings"
-	"sync"
-	"time"
 
 	authdom "gateway-service/internal/domain/auth"
 	tadom "gateway-service/internal/domain/tieraccess"
 	"gateway-service/internal/repository"
+	tarepo "gateway-service/internal/repository/tieraccess"
 )
 
 type routeMatcher struct {
@@ -19,42 +17,65 @@ type routeMatcher struct {
 	segments []string
 }
 
-type policyCache struct {
+type policyIndex struct {
 	byTier       map[string]tadom.TierPolicy
 	staticPaths  map[string]struct{}
 	dynamicPaths []routeMatcher
-	loadedAt     time.Time
 }
 
 type Service struct {
 	repo *repository.Repository
-
-	mu    sync.RWMutex
-	cache policyCache
 }
 
 func New(repo *repository.Repository) *Service {
-	return &Service{
-		repo: repo,
-		cache: policyCache{
-			byTier:       map[string]tadom.TierPolicy{},
-			staticPaths:  map[string]struct{}{},
-			dynamicPaths: []routeMatcher{},
-		},
-	}
+	return &Service{repo: repo}
 }
 
-func (s *Service) LoadPolicies(ctx context.Context) error {
-	rows, err := s.repo.TierAccess.ListPolicyRows(ctx)
-	if err != nil {
-		return fmt.Errorf("load tier policies: %w", err)
+func (s *Service) CheckRequest(ctx context.Context, authCtx authdom.AuthContext, method, path string) (tadom.CheckResult, error) {
+	tier := normalizeTier(authCtx.Tier)
+	profileID := strings.TrimSpace(authCtx.ProfileID)
+	if tier == "" || profileID == "" {
+		return tadom.CheckResult{}, tadom.ErrTierAccessContextMissing
 	}
 
-	built := policyCache{
+	method = strings.ToUpper(strings.TrimSpace(method))
+	path = normalizePath(path)
+
+	rows, err := s.repo.TierAccess.ListPolicyRows(ctx)
+	if err != nil {
+		return tadom.CheckResult{}, fmt.Errorf("load tier policies: %w", err)
+	}
+
+	index := buildPolicyIndex(rows)
+
+	normalizedPath := resolvePath(path, index.staticPaths, index.dynamicPaths)
+	key := routeKey(method, normalizedPath)
+
+	result := tadom.CheckResult{
+		Allowed:   false,
+		ProfileID: profileID,
+		Tier:      tier,
+		Endpoint:  normalizedPath,
+	}
+
+	policy, ok := index.byTier[tier]
+	if !ok {
+		return result, tadom.ErrTierPolicyNotFound
+	}
+
+	if _, allowed := policy.AllowedEndpoints[key]; !allowed {
+		return result, tadom.ErrTierAccessDenied
+	}
+
+	result.Allowed = true
+	return result, nil
+}
+
+func buildPolicyIndex(rows []tarepo.PolicyRow) policyIndex {
+	built := policyIndex{
 		byTier:       map[string]tadom.TierPolicy{},
 		staticPaths:  map[string]struct{}{},
 		dynamicPaths: []routeMatcher{},
-		loadedAt:     time.Now().UTC(),
 	}
 	seenDynamic := map[string]struct{}{}
 
@@ -87,72 +108,7 @@ func (s *Service) LoadPolicies(ctx context.Context) error {
 		}
 	}
 
-	s.mu.Lock()
-	s.cache = built
-	s.mu.Unlock()
-
-	return nil
-}
-
-func (s *Service) StartPolicyRefresh(ctx context.Context, interval time.Duration) {
-	if interval <= 0 {
-		return
-	}
-
-	ticker := time.NewTicker(interval)
-	go func() {
-		defer ticker.Stop()
-
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				if err := s.LoadPolicies(ctx); err != nil {
-					log.Printf("tier access policy refresh failed: %v", err)
-				}
-			}
-		}
-	}()
-}
-
-func (s *Service) CheckRequest(ctx context.Context, authCtx authdom.AuthContext, method, path string) (tadom.CheckResult, error) {
-	_ = ctx
-
-	tier := normalizeTier(authCtx.Tier)
-	profileID := strings.TrimSpace(authCtx.ProfileID)
-	if tier == "" || profileID == "" {
-		return tadom.CheckResult{}, tadom.ErrTierAccessContextMissing
-	}
-
-	method = strings.ToUpper(strings.TrimSpace(method))
-	path = normalizePath(path)
-
-	s.mu.RLock()
-	cache := s.cache
-	s.mu.RUnlock()
-
-	normalizedPath := resolvePath(path, cache.staticPaths, cache.dynamicPaths)
-	key := routeKey(method, normalizedPath)
-
-	result := tadom.CheckResult{
-		Allowed:   false,
-		ProfileID: profileID,
-		Tier:      tier,
-		Endpoint:  normalizedPath,
-	}
-
-	policy, ok := cache.byTier[tier]
-	if !ok {
-		return result, tadom.ErrTierPolicyNotFound
-	}
-
-	if _, allowed := policy.AllowedEndpoints[key]; !allowed {
-		return result, tadom.ErrTierAccessDenied
-	}
-
-	result.Allowed = true
-	return result, nil
+	return built
 }
 
 func IsTierAccessError(err error) bool {

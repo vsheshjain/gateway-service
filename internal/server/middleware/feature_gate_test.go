@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"github.com/gofiber/fiber/v2"
 
@@ -20,12 +19,6 @@ type fakeFeatureGateUsecase struct {
 	result fgdom.CheckResult
 	err    error
 }
-
-func (f *fakeFeatureGateUsecase) LoadConfigs(_ context.Context) error {
-	return nil
-}
-
-func (f *fakeFeatureGateUsecase) StartConfigRefresh(_ context.Context, _ time.Duration) {}
 
 func (f *fakeFeatureGateUsecase) CheckRequest(_ context.Context, _ authdom.AuthContext, _, _ string) (fgdom.CheckResult, error) {
 	return f.result, f.err

@@ -68,19 +68,8 @@ func main() {
 		log.Fatalf("repository init failed: %v", err)
 	}
 
-	var upstreamClient usecase.UpstreamClient
-	if cfg.UseStubExternal {
-		upstreamClient = external.NewStubUpstreamClient()
-	} else {
-		upstreamClient = external.NewHTTPUpstreamClient(cfg.UpstreamTimeout)
-	}
-
-	var authContextClient usecase.AuthContextClient
-	if cfg.UseStubExternal {
-		authContextClient = external.NewStubAuthContextClient()
-	} else {
-		authContextClient = external.NewHTTPAuthContextClient(cfg.ProfileServiceURL, cfg.AuthContextTimeout)
-	}
+	upstreamClient := external.NewHTTPUpstreamClient(cfg.UpstreamTimeout)
+	authContextClient := external.NewHTTPAuthContextClient(cfg.ProfileServiceURL, cfg.AuthContextTimeout)
 
 	rateLimitStore := ext_ratelimit.NewRedisStore(cfg.RedisAddr(), cfg.RedisPassword, cfg.RedisDB)
 	redisStartupCtx, cancelRedisStartup := context.WithTimeout(context.Background(), 3*time.Second)
@@ -90,21 +79,6 @@ func main() {
 	}
 
 	uc := usecase.New(repo, upstreamClient, authContextClient, rateLimitStore)
-	if err := uc.Gateway.LoadRoutes(context.Background()); err != nil {
-		log.Fatalf("route cache bootstrap failed: %v", err)
-	}
-	if err := uc.RateLimit.LoadTierConfigs(context.Background()); err != nil {
-		log.Fatalf("rate limit cache bootstrap failed: %v", err)
-	}
-	uc.RateLimit.StartTierConfigRefresh(context.Background(), cfg.RateLimitCacheRefreshInterval)
-	if err := uc.TierAccess.LoadPolicies(context.Background()); err != nil {
-		log.Fatalf("tier access policy bootstrap failed: %v", err)
-	}
-	uc.TierAccess.StartPolicyRefresh(context.Background(), cfg.TierPolicyCacheRefreshInterval)
-	if err := uc.FeatureGate.LoadConfigs(context.Background()); err != nil {
-		log.Fatalf("feature gate config bootstrap failed: %v", err)
-	}
-	uc.FeatureGate.StartConfigRefresh(context.Background(), cfg.FeatureGateCacheRefreshInterval)
 
 	fiberServer := server.New(uc)
 	fiberServer.RegisterFiberRoutes()

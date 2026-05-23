@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"github.com/gofiber/fiber/v2"
 
@@ -20,12 +19,6 @@ type fakeTierAccessUsecase struct {
 	result tadom.CheckResult
 	err    error
 }
-
-func (f *fakeTierAccessUsecase) LoadPolicies(_ context.Context) error {
-	return nil
-}
-
-func (f *fakeTierAccessUsecase) StartPolicyRefresh(_ context.Context, _ time.Duration) {}
 
 func (f *fakeTierAccessUsecase) CheckRequest(_ context.Context, _ authdom.AuthContext, _, _ string) (tadom.CheckResult, error) {
 	return f.result, f.err

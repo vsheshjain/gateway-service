@@ -20,7 +20,5 @@ type BucketStore interface {
 }
 
 type Usecase interface {
-	LoadTierConfigs(ctx context.Context) error
-	StartTierConfigRefresh(ctx context.Context, interval time.Duration)
 	CheckRequest(ctx context.Context, authCtx authdom.AuthContext) (rldom.CheckResult, error)
 }

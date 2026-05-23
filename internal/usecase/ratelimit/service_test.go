@@ -10,18 +10,28 @@ import (
 	rldom "gateway-service/internal/domain/ratelimit"
 	"gateway-service/internal/repository"
 	rlrepo "gateway-service/internal/repository/ratelimit"
+
+	"gorm.io/gorm"
 )
 
 type fakeRateLimitRepository struct {
-	items []rlrepo.Model
+	byTier map[string]rlrepo.Model
 }
 
 func (f *fakeRateLimitRepository) List(_ context.Context) ([]rlrepo.Model, error) {
-	return f.items, nil
+	items := make([]rlrepo.Model, 0, len(f.byTier))
+	for _, item := range f.byTier {
+		items = append(items, item)
+	}
+	return items, nil
 }
 
-func (f *fakeRateLimitRepository) FindByTier(_ context.Context, _ string) (*rlrepo.Model, error) {
-	return nil, errors.New("not implemented")
+func (f *fakeRateLimitRepository) FindByTier(_ context.Context, tier string) (*rlrepo.Model, error) {
+	item, ok := f.byTier[tier]
+	if !ok {
+		return nil, gorm.ErrRecordNotFound
+	}
+	return &item, nil
 }
 
 func (f *fakeRateLimitRepository) Seed(_ context.Context, _ []rlrepo.Model) error {
@@ -51,8 +61,8 @@ func TestCheckRequestAllowed(t *testing.T) {
 	svc := New(
 		&repository.Repository{
 			RateLimit: &fakeRateLimitRepository{
-				items: []rlrepo.Model{
-					{TierName: "pro", BucketCapacity: 200, RefillRatePerSecond: 3},
+				byTier: map[string]rlrepo.Model{
+					"pro": {TierName: "pro", BucketCapacity: 200, RefillRatePerSecond: 3},
 				},
 			},
 		},
@@ -60,10 +70,6 @@ func TestCheckRequestAllowed(t *testing.T) {
 			decision: rldom.BucketDecision{Allowed: true, RemainingTokens: 42},
 		},
 	)
-
-	if err := svc.LoadTierConfigs(context.Background()); err != nil {
-		t.Fatalf("load tier configs: %v", err)
-	}
 
 	result, err := svc.CheckRequest(context.Background(), authdom.AuthContext{
 		ProfileID: "profile001",
@@ -84,8 +90,8 @@ func TestCheckRequestBlocked(t *testing.T) {
 	svc := New(
 		&repository.Repository{
 			RateLimit: &fakeRateLimitRepository{
-				items: []rlrepo.Model{
-					{TierName: "free", BucketCapacity: 20, RefillRatePerSecond: 0.33},
+				byTier: map[string]rlrepo.Model{
+					"free": {TierName: "free", BucketCapacity: 20, RefillRatePerSecond: 0.33},
 				},
 			},
 		},
@@ -93,10 +99,6 @@ func TestCheckRequestBlocked(t *testing.T) {
 			decision: rldom.BucketDecision{Allowed: false, RemainingTokens: 0},
 		},
 	)
-
-	if err := svc.LoadTierConfigs(context.Background()); err != nil {
-		t.Fatalf("load tier configs: %v", err)
-	}
 
 	_, err := svc.CheckRequest(context.Background(), authdom.AuthContext{
 		ProfileID: "profile001",
@@ -111,17 +113,13 @@ func TestCheckRequestFailOpenOnStoreError(t *testing.T) {
 	svc := New(
 		&repository.Repository{
 			RateLimit: &fakeRateLimitRepository{
-				items: []rlrepo.Model{
-					{TierName: "pro", BucketCapacity: 200, RefillRatePerSecond: 3},
+				byTier: map[string]rlrepo.Model{
+					"pro": {TierName: "pro", BucketCapacity: 200, RefillRatePerSecond: 3},
 				},
 			},
 		},
 		&fakeBucketStore{err: errors.New("redis unavailable")},
 	)
-
-	if err := svc.LoadTierConfigs(context.Background()); err != nil {
-		t.Fatalf("load tier configs: %v", err)
-	}
 
 	result, err := svc.CheckRequest(context.Background(), authdom.AuthContext{
 		ProfileID: "profile001",

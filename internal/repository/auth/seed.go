@@ -24,6 +24,11 @@ func DefaultSeed() []SeedItem {
 			RawKey:    "sk_live_demo_key_2",
 			Status:    "active",
 		},
+		{
+			ProfileID: "profile003",
+			RawKey:    "sk_live_demo_key_3",
+			Status:    "active",
+		},
 	}
 }
 

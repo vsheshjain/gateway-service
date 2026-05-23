@@ -6,75 +6,25 @@ import (
 	"fmt"
 	"log"
 	"strings"
-	"sync"
 	"time"
 
 	authdom "gateway-service/internal/domain/auth"
 	rldom "gateway-service/internal/domain/ratelimit"
 	"gateway-service/internal/repository"
+
+	"gorm.io/gorm"
 )
 
 type Service struct {
 	repo        *repository.Repository
 	bucketStore BucketStore
-
-	mu       sync.RWMutex
-	byTier   map[string]rldom.TierRateLimit
-	loadedAt time.Time
 }
 
 func New(repo *repository.Repository, bucketStore BucketStore) *Service {
 	return &Service{
 		repo:        repo,
 		bucketStore: bucketStore,
-		byTier:      map[string]rldom.TierRateLimit{},
 	}
-}
-
-func (s *Service) LoadTierConfigs(ctx context.Context) error {
-	rows, err := s.repo.RateLimit.List(ctx)
-	if err != nil {
-		return fmt.Errorf("load tier configs: %w", err)
-	}
-
-	built := make(map[string]rldom.TierRateLimit, len(rows))
-	for _, row := range rows {
-		item := row.ToDomain()
-		tier := strings.ToLower(strings.TrimSpace(item.TierName))
-		if tier == "" {
-			continue
-		}
-		built[tier] = item
-	}
-
-	s.mu.Lock()
-	s.byTier = built
-	s.loadedAt = time.Now().UTC()
-	s.mu.Unlock()
-
-	return nil
-}
-
-func (s *Service) StartTierConfigRefresh(ctx context.Context, interval time.Duration) {
-	if interval <= 0 {
-		return
-	}
-
-	ticker := time.NewTicker(interval)
-	go func() {
-		defer ticker.Stop()
-
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				if err := s.LoadTierConfigs(ctx); err != nil {
-					log.Printf("rate limit cache refresh failed: %v", err)
-				}
-			}
-		}
-	}()
 }
 
 func (s *Service) CheckRequest(ctx context.Context, authCtx authdom.AuthContext) (rldom.CheckResult, error) {
@@ -84,7 +34,10 @@ func (s *Service) CheckRequest(ctx context.Context, authCtx authdom.AuthContext)
 		return rldom.CheckResult{}, rldom.ErrRateLimitContextMissing
 	}
 
-	limit, ok := s.tierFor(tier)
+	limit, ok, err := s.tierFor(ctx, tier)
+	if err != nil {
+		return rldom.CheckResult{}, fmt.Errorf("load tier rate limit: %w", err)
+	}
 	if !ok {
 		return rldom.CheckResult{
 			ProfileID: profileID,
@@ -124,11 +77,15 @@ func (s *Service) CheckRequest(ctx context.Context, authCtx authdom.AuthContext)
 	return result, nil
 }
 
-func (s *Service) tierFor(tier string) (rldom.TierRateLimit, bool) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	limit, ok := s.byTier[tier]
-	return limit, ok
+func (s *Service) tierFor(ctx context.Context, tier string) (rldom.TierRateLimit, bool, error) {
+	row, err := s.repo.RateLimit.FindByTier(ctx, tier)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return rldom.TierRateLimit{}, false, nil
+		}
+		return rldom.TierRateLimit{}, false, err
+	}
+	return row.ToDomain(), true, nil
 }
 
 func IsRateLimitError(err error) bool {

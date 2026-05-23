@@ -54,6 +54,10 @@ seed-tier-access:
 
 seed-feature-gate:
 	@go run cmd/seed-feature-gate/main.go
+
+seed-all: seed-routes seed-auth seed-rate-limits seed-tier-access seed-feature-gate
+	@echo "All seeds completed."
+
 # Start only Postgres (required before make run / make seed-routes)
 docker-db:
 	@if docker compose up psql_bp -d 2>/dev/null; then \
@@ -63,7 +67,7 @@ docker-db:
 		docker-compose up psql_bp -d; \
 	fi
 
-# Start only Redis (required for non-stub rate limiting)
+# Start only Redis (required for rate limiting)
 docker-redis:
 	@if docker compose up redis_bp -d 2>/dev/null; then \
 		: ; \
@@ -127,4 +131,4 @@ watch:
             fi; \
         fi
 
-.PHONY: all build build-mocks build-seeder build-auth-seeder build-rate-limit-seeder build-tier-access-seeder build-feature-gate-seeder run run-mocks seed-routes seed-auth seed-rate-limits seed-tier-access seed-feature-gate test clean watch docker-db docker-redis docker-run docker-down itest
+.PHONY: all build build-mocks build-seeder build-auth-seeder build-rate-limit-seeder build-tier-access-seeder build-feature-gate-seeder run run-mocks seed-routes seed-auth seed-rate-limits seed-tier-access seed-feature-gate seed-all test clean watch docker-db docker-redis docker-run docker-down itest
