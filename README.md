@@ -1,6 +1,6 @@
 # gateway-service
 
-Validation API gateway for the assignment. It sits between edge routing (ALB/nginx) and backend microservices.
+Validation API gateway that sits between edge routing (ALB/nginx) and backend microservices.
 
 **Middleware order (every `/v1/*` request):**
 
