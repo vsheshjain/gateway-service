@@ -4,9 +4,11 @@ import (
 	"fmt"
 	"time"
 
+	sentryfiber "github.com/getsentry/sentry-go/fiber"
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/cors"
 
+	obsentry "gateway-service/internal/observability/sentry"
 	servermw "gateway-service/internal/server/middleware"
 )
 
@@ -20,7 +22,19 @@ func (s *FiberServer) RegisterFiberRoutes() {
 		MaxAge:           300,
 	}))
 
+	if obsentry.Enabled() {
+		// sentry.Init must run in main before routes (see cmd/api/main.go).
+		s.App.Use(sentryfiber.New(sentryfiber.Options{
+			Repanic: true,
+			// WaitForDelivery false: Fiber recover + graceful shutdown use Flush instead.
+		}))
+	}
+
 	s.App.Use(requestIDMiddleware)
+
+	if obsentry.Enabled() {
+		s.App.Use(servermw.LatencyMetrics())
+	}
 
 	s.App.Get("/", func(c *fiber.Ctx) error {
 		return c.JSON(fiber.Map{
@@ -52,6 +66,11 @@ func requestIDMiddleware(c *fiber.Ctx) error {
 	}
 
 	c.Set("X-Request-Id", requestID)
+	if requestID != "" {
+		obsentry.SetRequestTagsFiber(c, map[string]string{
+			"request_id": requestID,
+		})
+	}
 	return c.Next()
 }
 

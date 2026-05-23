@@ -9,8 +9,10 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 
+	authdom "gateway-service/internal/domain/auth"
 	"gateway-service/internal/domain"
 	domaingw "gateway-service/internal/domain/gateway"
+	obsentry "gateway-service/internal/observability/sentry"
 	"gateway-service/internal/usecase"
 )
 
@@ -45,6 +47,8 @@ func (g *GatewayController) ProxyHandler(c *fiber.Ctx) error {
 		Body:    append([]byte(nil), c.Body()...),
 	}
 
+	g.setProxyRequestTags(c)
+
 	resp, err := g.uc.Gateway.HandleProxy(c.UserContext(), req)
 	if err != nil {
 		return g.writeError(c, err)
@@ -57,6 +61,8 @@ func (g *GatewayController) ProxyHandler(c *fiber.Ctx) error {
 		c.Set(key, value)
 	}
 
+	obsentry.SetSpanHTTPStatus(c.UserContext(), resp.StatusCode)
+
 	log.Printf(
 		`{"layer":"controller","event":"proxy_success","method":"%s","path":"%s","status":%d,"latency_ms":%d}`,
 		req.Method,
@@ -66,6 +72,20 @@ func (g *GatewayController) ProxyHandler(c *fiber.Ctx) error {
 	)
 
 	return c.Status(resp.StatusCode).Send(resp.Body)
+}
+
+func (g *GatewayController) setProxyRequestTags(c *fiber.Ctx) {
+	tags := map[string]string{
+		"http.method": c.Method(),
+		"http.route":  c.Route().Path,
+	}
+	if raw := c.Locals("auth_context"); raw != nil {
+		if authCtx, ok := raw.(authdom.AuthContext); ok {
+			tags["profile_id"] = authCtx.ProfileID
+			tags["tier"] = authCtx.Tier
+		}
+	}
+	obsentry.SetRequestTagsFiber(c, tags)
 }
 
 func flattenHeaderValues(headers map[string][]string) map[string]string {
@@ -82,16 +102,20 @@ func flattenHeaderValues(headers map[string][]string) map[string]string {
 func (g *GatewayController) writeError(c *fiber.Ctx, err error) error {
 	switch {
 	case errors.Is(err, domain.ErrRouteNotFound):
+		obsentry.SetSpanHTTPStatus(c.UserContext(), http.StatusNotFound)
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{
 			"error":   "route_not_found",
 			"message": "No route mapping found for this endpoint.",
 		})
 	case errors.Is(err, domain.ErrMethodNotAllowed):
+		obsentry.SetSpanHTTPStatus(c.UserContext(), http.StatusMethodNotAllowed)
 		return c.Status(http.StatusMethodNotAllowed).JSON(fiber.Map{
 			"error":   "method_not_allowed",
 			"message": "HTTP method is not allowed for this endpoint.",
 		})
 	default:
+		obsentry.SetSpanHTTPStatus(c.UserContext(), http.StatusBadGateway)
+		obsentry.CaptureErrorFiber(c, err)
 		return c.Status(http.StatusBadGateway).JSON(fiber.Map{
 			"error":   "upstream_failure",
 			"message": "Unable to fetch response from upstream service.",

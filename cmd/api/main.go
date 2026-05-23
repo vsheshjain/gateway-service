@@ -12,6 +12,7 @@ import (
 	ext_ratelimit "gateway-service/external/ratelimit"
 	"gateway-service/internal/config"
 	"gateway-service/internal/database"
+	obsentry "gateway-service/internal/observability/sentry"
 	"gateway-service/internal/repository"
 	authrepo "gateway-service/internal/repository/auth"
 	ratelimitrepo "gateway-service/internal/repository/ratelimit"
@@ -39,6 +40,7 @@ func gracefulShutdown(fiberServer *server.FiberServer, done chan bool) {
 		log.Printf("Server forced to shutdown with error: %v", err)
 	}
 
+	obsentry.Flush(2 * time.Second)
 	log.Println("Server exiting")
 	done <- true
 }
@@ -47,6 +49,15 @@ func main() {
 	cfg, err := config.Load()
 	if err != nil {
 		log.Fatalf("config load failed: %v", err)
+	}
+
+	if err := obsentry.Init(obsentry.Config{
+		DSN:              cfg.SentryDSN,
+		Environment:      cfg.SentryEnvironment,
+		TracesSampleRate: cfg.SentryTracesSampleRate,
+		Debug:            cfg.SentryDebug,
+	}); err != nil {
+		log.Fatalf("sentry init failed: %v", err)
 	}
 
 	gormDB, err := database.InitGormWithAutoMigrate(

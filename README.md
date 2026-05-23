@@ -17,6 +17,7 @@ cmd/
   mock-backends/       local upstream + profile API (:8090)
 external/              HTTP upstream, profile client, Redis rate-limit store
 internal/
+  observability/sentry/  Managed Sentry SDK init and spans
   server/middleware/   auth, rate_limit, tier_access, feature_gate
   controller/          gateway + admin auth HTTP
   usecase/             business logic per bounded context
@@ -47,7 +48,35 @@ Rate limiting requires Redis at startup (gateway pings Redis and exits if unreac
 make docker-redis
 ```
 
-### 3) Seed all tables
+### 3) Sentry — observability (optional)
+
+Uses [sentry-go](https://docs.sentry.io/platforms/go/) against **managed Sentry** (e.g. [sentry.io](https://sentry.io) trial). No extra Docker services. Skip if you do not need traces; the gateway starts without `SENTRY_DSN`.
+
+1. Create a Sentry account and **project** (platform: Go).
+2. Copy the **DSN** from **Settings → Client Keys (DSN)** (format like `https://<key>@o<org>.ingest.sentry.io/<project>`).
+3. Add to `.env` (see `.env.example`):
+
+```bash
+SENTRY_DSN=https://your-key@o123456.ingest.sentry.io/123456
+SENTRY_ENVIRONMENT=local
+SENTRY_TRACES_SAMPLE_RATE=1.0
+```
+
+4. Start the gateway (`make run`). Each `/v1/*` request emits a transaction with child spans: `middleware.auth`, `middleware.rate_limit`, `middleware.tier_access`, `middleware.feature_gate`, `gateway.route_resolution`, `gateway.proxy`, and outbound `http.client` calls.
+
+View traces under **Performance** and latency distributions under **Metrics** in the Sentry UI. Emitted metrics include:
+
+| Metric | Description |
+|--------|-------------|
+| `gateway.http.request.latency` | End-to-end latency per route (all endpoints) |
+| `gateway.middleware.latency` | Per-stage latency (`auth`, `rate_limit`, `tier_access`, `feature_gate`) |
+| `gateway.route_resolution.latency` | Postgres route lookup + match |
+| `gateway.proxy.latency` | Upstream HTTP forward |
+| `gateway.http.client.latency` | Outbound profile/upstream HTTP calls |
+
+`Authorization` headers are stripped before events are sent.
+
+### 4) Seed all tables
 
 ```bash
 make seed-all
@@ -55,7 +84,7 @@ make seed-all
 
 Equivalent to: `seed-routes`, `seed-auth`, `seed-rate-limits`, `seed-tier-access`, `seed-feature-gate`.
 
-### 4) Mock backends (`:8090`)
+### 5) Mock backends (`:8090`)
 
 ```bash
 make run-mocks
@@ -69,7 +98,7 @@ Optional: list test personas the mock exposes:
 curl -sS http://localhost:8090/_mock/personas | jq
 ```
 
-### 5) Gateway (`:8080`)
+### 6) Gateway (`:8080`)
 
 With mock backends running, start the gateway (it calls the mock for profile context and upstream proxying):
 
@@ -462,6 +491,10 @@ No API key required (admin surface):
 | `MOCK_BACKENDS_PORT` | `8090` | Mock server port |
 | `MOCK_PROFILE001_TIER` | (empty) | Override tier for `profile001` in mock (e.g. `enterprise` for VIP test) |
 | `BLUEPRINT_DB_*` | see `internal/config/config.go` | Postgres connection |
+| `SENTRY_DSN` | (empty) | Managed Sentry ingest URL; empty disables tracing |
+| `SENTRY_ENVIRONMENT` | `local` | Environment tag in Sentry |
+| `SENTRY_TRACES_SAMPLE_RATE` | `1.0` | Trace sampling (`1.0` = 100% for assignment) |
+| `SENTRY_DEBUG` | `false` | Sentry SDK debug logging |
 
 ## Make targets
 

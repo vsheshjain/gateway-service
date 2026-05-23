@@ -9,6 +9,7 @@ import (
 	"time"
 
 	authdom "gateway-service/internal/domain/auth"
+	obsentry "gateway-service/internal/observability/sentry"
 )
 
 type HTTPAuthContextClient struct {
@@ -20,7 +21,8 @@ func NewHTTPAuthContextClient(baseURL string, timeout time.Duration) *HTTPAuthCo
 	return &HTTPAuthContextClient{
 		baseURL: strings.TrimSuffix(baseURL, "/"),
 		client: &http.Client{
-			Timeout: timeout,
+			Timeout:   timeout,
+			Transport: obsentry.NewHTTPTransport(http.DefaultTransport),
 		},
 	}
 }

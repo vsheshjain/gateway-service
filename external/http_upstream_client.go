@@ -8,6 +8,7 @@ import (
 	"time"
 
 	domaingw "gateway-service/internal/domain/gateway"
+	obsentry "gateway-service/internal/observability/sentry"
 )
 
 type HTTPUpstreamClient struct {
@@ -17,7 +18,8 @@ type HTTPUpstreamClient struct {
 func NewHTTPUpstreamClient(timeout time.Duration) *HTTPUpstreamClient {
 	return &HTTPUpstreamClient{
 		client: &http.Client{
-			Timeout: timeout,
+			Timeout:   timeout,
+			Transport: obsentry.NewHTTPTransport(http.DefaultTransport),
 		},
 	}
 }

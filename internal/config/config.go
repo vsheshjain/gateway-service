@@ -23,6 +23,10 @@ type AppConfig struct {
 	DBUser             string
 	DBPassword         string
 	DBSchema           string
+	SentryDSN              string
+	SentryEnvironment      string
+	SentryTracesSampleRate float64
+	SentryDebug            bool
 }
 
 func Load() (AppConfig, error) {
@@ -50,6 +54,10 @@ func Load() (AppConfig, error) {
 		DBUser:            stringWithDefault("BLUEPRINT_DB_USERNAME", "melkey"),
 		DBPassword:        stringWithDefault("BLUEPRINT_DB_PASSWORD", "password1234"),
 		DBSchema:          stringWithDefault("BLUEPRINT_DB_SCHEMA", "public"),
+		SentryDSN:              stringWithDefault("SENTRY_DSN", ""),
+		SentryEnvironment:      stringWithDefault("SENTRY_ENVIRONMENT", "local"),
+		SentryTracesSampleRate: floatWithDefault("SENTRY_TRACES_SAMPLE_RATE", 1.0),
+		SentryDebug:            boolWithDefault("SENTRY_DEBUG", false),
 	}
 
 	if cfg.Port <= 0 {
@@ -101,6 +109,20 @@ func intWithDefault(key string, def int) int {
 	}
 
 	n, err := strconv.Atoi(raw)
+	if err != nil {
+		return def
+	}
+
+	return n
+}
+
+func floatWithDefault(key string, def float64) float64 {
+	raw := os.Getenv(key)
+	if raw == "" {
+		return def
+	}
+
+	n, err := strconv.ParseFloat(raw, 64)
 	if err != nil {
 		return def
 	}
