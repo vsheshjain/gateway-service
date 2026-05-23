@@ -34,6 +34,32 @@ internal/
 
 Use **three terminals** (or background processes): Postgres + Redis, mock backends, gateway.
 
+### Environment (`.env`)
+
+`make docker-db`, seed commands, and `make run` all read from a `.env` file in `gateway-service/` (see `.env.example`; `.env` is gitignored).
+
+1. Create `.env` from the example template:
+
+```bash
+cd gateway-service
+cp .env.example .env
+```
+
+2. If you already have a `.env` with other settings, copy the **Postgres** variables from `.env.example` into your main `.env` so Docker Compose and the gateway use the same credentials:
+
+```bash
+BLUEPRINT_DB_HOST=localhost
+BLUEPRINT_DB_PORT=5432
+BLUEPRINT_DB_DATABASE=blueprint
+BLUEPRINT_DB_USERNAME=melkey
+BLUEPRINT_DB_PASSWORD=password1234
+BLUEPRINT_DB_SCHEMA=public
+```
+
+Also copy the `REDIS_*` block from `.env.example` if it is missing — rate limiting requires Redis at startup.
+
+Adjust other values in `.env` as needed (upstream URLs, `PROFILE_SERVICE_URL`, optional `SENTRY_DSN`, etc.).
+
 ### 1) Postgres
 
 ```bash
